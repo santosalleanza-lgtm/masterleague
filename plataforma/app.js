@@ -166,7 +166,7 @@
     orgCompId: '',
     orgCategory: '',
     editCompId: '', editTeamId: '', editSchoolId: '', editMatchId: '', editPlayerId: '',
-    liveMatchId: '',
+    liveMatchId: '', quickType: 'gol',
     docFilterStatus: '', docFilterType: '', docFilterTeam: '', docSearch: '',
     teamCode: '',
     teamTab: 'elenco',          // elenco | escalacao | tabela | artilharia | outras
@@ -184,6 +184,45 @@
     base.competitions.forEach(function (c) {
       if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
     });
+    // Taça João Weren: garante escolas/equipes SUB9/SUB11 em estados antigos.
+    var taca = base.competitions.filter(function (c) { return c.id === 'comp-taca-joao-weren'; })[0];
+    if (taca) {
+      if (!taca.venue) taca.venue = 'Quadra Mayer — Alvorada/RS';
+      if (!Array.isArray(taca.categories) || !taca.categories.length) taca.categories = ['SUB9', 'SUB11'];
+      [['Caracas','SUB9'],['Arecuja','SUB9'],['Atlético Baixada','SUB9'],['Alleanza','SUB9'],
+       ['Projeto Porto Novo','SUB11'],['AFCA','SUB11'],['Scuola Calcio Roma','SUB11'],['Alleanza','SUB11']]
+      .forEach(function (def, i) {
+        var slug = def[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        var schoolId = 'escola-' + slug + '-taca';
+        if (!base.schools.some(function (x) { return x.id === schoolId; })) {
+          base.schools.push({ id: schoolId, clientId: 'admin', name: def[0], contact: '', logoUrl: '', logoMode: 'gerado' });
+        }
+        var teamId = 'equipe-' + slug + '-taca-' + def[1].toLowerCase();
+        if (!base.teams.some(function (x) { return x.id === teamId; })) {
+          base.teams.push({ id: teamId, clientId: 'admin', competitionId: taca.id, schoolId: schoolId,
+            name: def[0], category: def[1], accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
+            coach: '', contact: '', logoUrl: '', logoMode: 'gerado', public: true });
+        }
+      });
+    }
+    // Bug "Equipe removida": seed antigo usava homeTeamId/awayTeamId e a tela
+    // lia homeId/awayId. Migra os campos e descarta jogo órfão (equipe que
+    // não existe mais nunca aparece jogando), junto com os lances dele.
+    base.matches.forEach(function (m) {
+      if (!m.homeId && m.homeTeamId) m.homeId = m.homeTeamId;
+      if (!m.awayId && m.awayTeamId) m.awayId = m.awayTeamId;
+      delete m.homeTeamId; delete m.awayTeamId;
+      if (!m.durationMin) m.durationMin = 40;
+    });
+    if (base.teams.length) {
+      var teamIds = {}; base.teams.forEach(function (t) { teamIds[t.id] = true; });
+      var compIds = {}; base.competitions.forEach(function (c) { compIds[c.id] = true; });
+      base.matches = base.matches.filter(function (m) {
+        return teamIds[m.homeId] && teamIds[m.awayId] && (!m.competitionId || compIds[m.competitionId]);
+      });
+      var matchIds = {}; base.matches.forEach(function (m) { matchIds[m.id] = true; });
+      base.events = base.events.filter(function (e) { return matchIds[e.matchId] && teamIds[e.teamId]; });
+    }
     return base;
   }
   /* Contas locais (fallback demo): espelho no localStorage para o login
@@ -236,12 +275,12 @@
     }
     return cats;
   }
-  function teamName(id) { var t = byId(state.teams, id); return t ? t.name : 'Equipe removida'; }
+  function teamName(id) { var t = byId(state.teams, id); return t ? t.name : 'Equipe'; }
   function teamLogo(team) {
-    if (!team) return '';
+    if (!team || team.logoMode === 'gerado') return '';
     if (team.logo || team.logoUrl) return team.logo || team.logoUrl;
     var school = team.schoolId ? byId(state.schools, team.schoolId) : null;
-    return school ? (school.logo || school.logoUrl || '') : '';
+    return school && school.logoMode !== 'gerado' ? (school.logo || school.logoUrl || '') : '';
   }
   function crestHTML(team, cls) {
     if (!team) return '';
@@ -257,7 +296,21 @@
     var teams=compTeams(compId).slice(0,9); if(!teams.length)return'';
     return '<div class="hero-crests" aria-label="Equipes participantes">'+teams.map(function(t){return crestHTML(t,'')}).join('')+'</div>';
   }
-  function playerName(id) { var p = byId(state.players, id); return p ? (p.nickname || p.name) : 'Atleta removido'; }
+  function playerName(id) { var p = byId(state.players, id); return p ? (p.nickname || p.name) : 'Atleta'; }
+  function matchElapsedMin(m) {
+    if (!m || !m.startedAt) return 0;
+    var ms = Date.now() - Number(m.startedAt);
+    return ms > 0 ? Math.floor(ms / 60000) : 0;
+  }
+  function matchClock(m) {
+    var total = m && m.startedAt ? Math.max(0, Math.floor((Date.now() - Number(m.startedAt)) / 1000)) : 0;
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
+  function matchWhen(m) {
+    var when = m.date ? fmtDate(m.date) : 'Data a definir';
+    if (m.time && String(m.date || '').indexOf('T') < 0) when += ' · ' + m.time;
+    return when;
+  }
 
   /* Classificação: 3/1/0, vitórias, SG, GP, menos vermelhos, menos amarelos.
      Inclui parcial de jogo ao vivo (marcado com •). */
@@ -381,7 +434,7 @@
       '<p class="muted small">Critérios: pontos (vitória 3 · empate 1), vitórias, saldo de gols, gols marcados e menos cartões.</p>';
   }
   function eventLabel(e) {
-    var icons = { gol: '⚽ Gol', amarelo: '🟨 Amarelo', vermelho: '🟥 Vermelho', falta: '✋ Falta' };
+    var icons = { gol: '⚽ Gol', amarelo: '🟨 Amarelo', vermelho: '🟥 Vermelho', falta: '✋ Falta', craque: '⭐ Craque do jogo' };
     return (icons[e.type] || e.type) + ' — ' + esc(playerName(e.playerId)) +
       ' (' + esc(teamName(e.teamId)) + ')' + (e.minute != null && e.minute !== '' ? ' · ' + esc(e.minute) + "'" : '');
   }
@@ -401,14 +454,15 @@
       var played = m.status === 'ao-vivo' || m.status === 'encerrado';
       var homeTeam=byId(state.teams,m.homeId),awayTeam=byId(state.teams,m.awayId);
       return '<div class="match">' +
-        '<div class="team-side">' + crestHTML(homeTeam) + '<div class="team-name">' + esc(teamName(m.homeId)) + '</div></div>' +
+        '<div class="match-top"><span>🗓️ ' + esc(matchWhen(m)) + '</span><span>⏱️ ' + esc(m.durationMin || 40) + ' min</span>' +
+          (m.status === 'ao-vivo' ? '<span class="match-clock" data-clock data-started="' + esc(m.startedAt || '') + '">' + matchClock(m) + '</span>' : '') +
+          statusBadge(m.status) + (m.category ? '<span class="badge">' + esc(m.category) + '</span>' : '') +
+          (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '') + '</div>' +
+        '<div class="team-side">' + crestHTML(homeTeam, 'crest-lg') + '<div class="team-name">' + esc(teamName(m.homeId)) + '</div></div>' +
         '<div class="score">' + (played ? (Number(m.homeScore) || 0) + ' × ' + (Number(m.awayScore) || 0) : '×') + '</div>' +
-        '<div class="team-side away">' + crestHTML(awayTeam) + '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div></div>' +
-        '<div class="meta">' + statusBadge(m.status) +
-          (m.category ? '<span class="badge">' + esc(m.category) + '</span>' : '') +
-          (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '') +
-          '<span>' + esc(fmtDate(m.date)) + '</span>' +
-          (m.venue ? '<span>📍 ' + esc(m.venue) + '</span>' : '') + '</div>' +
+        '<div class="team-side away">' + crestHTML(awayTeam, 'crest-lg') + '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div></div>' +
+        '<div class="meta">' + (m.venue ? '<span>📍 ' + esc(m.venue) + '</span>' : '') +
+          (m.starPlayerId ? '<span>⭐ Craque: ' + esc(playerName(m.starPlayerId)) + '</span>' : '') + '</div>' +
         (evs.length ? '<ul class="events-list">' + evs.map(function (e) { return '<li>' + eventLabel(e) + '</li>'; }).join('') + '</ul>' : '') +
         '</div>';
     }).join('');
@@ -663,10 +717,15 @@
   function matchTeams(m){return{home:byId(state.teams,m.homeId||m.homeTeamId),away:byId(state.teams,m.awayId||m.awayTeamId)}}
   function publicMatchCard(m,comp){
     var t=matchTeams(m),played=m.status==='ao-vivo'||m.status==='encerrado';
-    return '<article class="match game-match'+(m.status==='ao-vivo'?' is-live':'')+'"><div class="team-side">'+crestHTML(t.home)+'<div class="team-name">'+esc(t.home?t.home.name:'Equipe')+'</div></div>'+
+    return '<article class="match game-match'+(m.status==='ao-vivo'?' is-live':'')+'">'+
+    '<div class="match-top"><span>🗓️ '+esc(matchWhen(m))+'</span><span>⏱️ '+esc(m.durationMin||40)+' min</span>'+
+    (m.status==='ao-vivo'?'<span class="match-clock" data-clock data-started="'+esc(m.startedAt||'')+'">'+matchClock(m)+'</span>':'')+
+    statusBadge(m.status)+(m.category?'<span class="badge">'+esc(m.category)+'</span>':'')+'</div>'+
+    '<div class="team-side">'+crestHTML(t.home,'crest-lg')+'<div class="team-name">'+esc(t.home?t.home.name:'Equipe')+'</div></div>'+
     '<div class="score">'+(played?(Number(m.homeScore)||0)+' × '+(Number(m.awayScore)||0):'×')+'</div>'+
-    '<div class="team-side away">'+crestHTML(t.away)+'<div class="team-name away">'+esc(t.away?t.away.name:'Equipe')+'</div></div>'+
-    '<div class="meta">'+statusBadge(m.status)+(comp?'<span>'+esc(comp.name)+'</span>':'')+(m.category?'<span class="badge">'+esc(m.category)+'</span>':'')+'<span>'+esc(fmtDate(m.date))+'</span>'+(m.venue?'<span>📍 '+esc(m.venue)+'</span>':'')+'</div></article>';
+    '<div class="team-side away">'+crestHTML(t.away,'crest-lg')+'<div class="team-name away">'+esc(t.away?t.away.name:'Equipe')+'</div></div>'+
+    '<div class="meta">'+(comp?'<span>'+esc(comp.name)+'</span>':'')+(m.venue?'<span>📍 '+esc(m.venue)+'</span>':'')+
+    (m.starPlayerId?'<span>⭐ Craque: '+esc(playerName(m.starPlayerId))+'</span>':'')+'</div></article>';
   }
   function liveAndNextHTML(){
     var live=state.matches.filter(function(m){return m.status==='ao-vivo'});
@@ -897,7 +956,11 @@
         [['confirmada', 'Confirmada'], ['pendente', 'Pendente'], ['desistente', 'Desistente']].map(function (s) {
           return '<option value="' + s[0] + '"' + (t.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
         }).join('') + '</select></div>' +
-      '<div class="field"><label>Logo da equipe (opcional)</label><input name="logoFile" type="file" accept="image/*"></div>' +
+      '<div class="field"><label>Logo da equipe</label><select name="logoMode">' +
+        [['auto', 'Automática: logo enviada ou da escola'], ['gerado', 'Escudo generalizado (gerado pelo nome)'], ['enviado', 'Logo enviada por mim']]
+          .map(function (o) { return '<option value="' + o[0] + '"' + ((t.logoMode || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+        '</select><input name="logoFile" type="file" accept="image/*" aria-label="Enviar logo da equipe">' +
+        '<span class="muted small">Sem logo, entra o escudo generalizado com as iniciais.</span></div>' +
       '</div><label class="check"><input type="checkbox" name="rosterOpen" value="1"' + (t.rosterOpen !== false ? ' checked' : '') +
       '> Elenco aberto para preenchimento pela equipe</label>' +
       '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar equipe' : 'Criar equipe e gerar código') + '</button>' +
@@ -907,9 +970,8 @@
     if (!teams.length) html += '<div class="card empty">Nenhuma equipe ainda. Crie a primeira acima.</div>';
     html += teams.map(function (team) {
       var players = state.players.filter(function (p) { return p.teamId === team.id; }).length;
-      var logo = teamLogo(team);
       return '<div class="card"><h3 style="margin-top:0">' +
-        (logo ? '<img class="logo-thumb" src="' + esc(logo) + '" alt="">' : '') + esc(team.name) + ' ' +
+        crestHTML(team, 'crest-sm') + esc(team.name) + ' ' +
         '<span class="badge">' + esc(team.category || 'Sem categoria') + '</span> ' +
         (team.rosterOpen === false ? '<span class="badge bad">Elenco fechado</span>' : '<span class="badge ok">Elenco aberto</span>') + '</h3>' +
         '<p class="small muted">' + players + ' atleta(s) cadastrado(s)' +
@@ -938,8 +1000,12 @@
       '<form data-form="school-save"><input type="hidden" name="id" value="' + esc(s.id || '') + '">' +
       '<div class="form-grid">' +
       '<div class="field"><label>Nome da escola <span class="req">*</span></label><input name="name" type="text" required value="' + esc(s.name || '') + '"></div>' +
-      '<div class="field"><label>Logo</label><input name="logoFile" type="file" accept="image/*"></div>' +
-      '</div>' + (s.logo ? '<img class="logo-lg" src="' + esc(s.logo) + '" alt="Logo atual">' : '') +
+      '<div class="field"><label>Logo da escola</label><select name="logoMode">' +
+        [['auto', 'Automática: logo enviada'], ['gerado', 'Escudo generalizado (gerado pelo nome)'], ['enviado', 'Logo enviada por mim']]
+          .map(function (o) { return '<option value="' + o[0] + '"' + ((s.logoMode || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+        '</select><input name="logoFile" type="file" accept="image/*" aria-label="Enviar logo da escola">' +
+        '<span class="muted small">Sem logo, as equipes usam o escudo generalizado da escola.</span></div>' +
+      '</div>' + (s.logo && s.logoMode !== 'gerado' ? '<img class="logo-lg" src="' + esc(s.logo) + '" alt="Logo atual">' : '') +
       '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar escola' : 'Cadastrar escola') + '</button>' +
       (editing ? '<button class="btn ghost" type="button" data-action="school-edit-cancel">Cancelar</button>' : '') +
       '</div></form></div>';
@@ -948,7 +1014,7 @@
     html += '<div class="grid">' + schools.map(function (school) {
       var count = state.teams.filter(function (t) { return t.schoolId === school.id; }).length;
       return '<div class="card">' +
-        (school.logo ? '<img class="logo-lg" src="' + esc(school.logo) + '" alt="">' : '<div class="avatar placeholder" style="width:72px;height:72px">🏫</div>') +
+        crestHTML({ name: school.name, logo: school.logoMode === 'gerado' ? '' : (school.logo || school.logoUrl || '') }, 'crest-lg') +
         '<h3>' + esc(school.name) + '</h3><p class="muted small">' + count + ' equipe(s) usando esta escola</p>' +
         '<div class="btn-row">' +
         '<button type="button" class="btn small-btn" data-action="school-edit" data-id="' + esc(school.id) + '">Editar</button>' +
@@ -963,6 +1029,33 @@
       return '<option value="' + esc(t.id) + '"' + (selected === t.id ? ' selected' : '') + '>' +
         esc(t.name) + (t.category ? ' (' + esc(t.category) + ')' : '') + '</option>';
     }).join('');
+  }
+  function lineupQuickHTML(team, live) {
+    if (!team) return '<div class="lineup-col"><div class="empty">Equipe</div></div>';
+    var players = state.players.filter(function (pl) { return pl.teamId === team.id; })
+      .sort(function (a, b) {
+        var order = { titular: 0, definir: 1, reserva: 2 };
+        return (order[a.lineup || 'definir'] - order[b.lineup || 'definir']) ||
+          (Number(a.number) || 99) - (Number(b.number) || 99);
+      });
+    var counts = {};
+    state.events.filter(function (e) { return e.matchId === live.id; }).forEach(function (e) {
+      counts[e.playerId] = counts[e.playerId] || {};
+      counts[e.playerId][e.type] = (counts[e.playerId][e.type] || 0) + 1;
+    });
+    return '<div class="lineup-col"><h4>' + crestHTML(team, 'crest-sm') + esc(team.name) + '</h4>' +
+      (players.length ? players.map(function (pl) {
+        var c = counts[pl.id] || {};
+        var marks = (c.gol ? ' ⚽' + c.gol : '') + (c.amarelo ? ' 🟨' : '') +
+          (c.vermelho ? ' 🟥' : '') + (c.falta ? ' ✋' + c.falta : '') +
+          (live.starPlayerId === pl.id ? ' ⭐' : '');
+        return '<button type="button" class="player-quick' + (live.starPlayerId === pl.id ? ' is-star' : '') +
+          '" data-action="quick-event" data-id="' + esc(pl.id) + '" data-team="' + esc(team.id) + '">' +
+          '<span class="player-num">' + esc(pl.number || '–') + '</span>' +
+          '<span class="player-quick-name">' + esc(pl.nickname || pl.name) +
+          (pl.position ? '<small>' + esc(pl.position) + (pl.lineup === 'reserva' ? ' · reserva' : '') + '</small>' : '') +
+          '</span><span class="player-marks">' + marks + '</span></button>';
+      }).join('') : '<div class="empty">Elenco vazio. Cadastre os atletas para lançar em um clique.</div>') + '</div>';
   }
   function orgMatchesHTML(client, comp) {
     var teams = compTeams(comp.id);
@@ -983,6 +1076,7 @@
       '<div class="field"><label>Turnos</label><select name="legs">' +
         '<option value="1">Turno único (só ida)</option><option value="2">Ida e volta</option></select></div>' +
       '<div class="field"><label>Local padrão</label><input name="venue" type="text" value="' + esc(comp.venue || '') + '"></div>' +
+      '<div class="field"><label>Duração do jogo (min)</label><input name="durationMin" type="number" min="1" max="200" value="40"></div>' +
       '</div><button class="btn primary" type="submit">Gerar jogos</button></form></div>';
 
     /* Jogo manual */
@@ -999,6 +1093,7 @@
         '<div class="field"><label>Visitante <span class="req">*</span></label><select name="awayId" required>' + teamOptions(teams, m.awayId || (teams[1] && teams[1].id)) + '</select></div>' +
         '<div class="field"><label>Data e hora</label><input name="date" type="datetime-local" value="' + esc(String(m.date || '').slice(0, 16)) + '"></div>' +
         '<div class="field"><label>Local</label><input name="venue" type="text" value="' + esc(m.venue || comp.venue || '') + '"></div>' +
+        '<div class="field"><label>Duração (min)</label><input name="durationMin" type="number" min="1" max="200" value="' + esc(m.durationMin || 40) + '"></div>' +
         '</div><div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar jogo' : 'Adicionar jogo') + '</button>' +
         (editing ? '<button class="btn ghost" type="button" data-action="match-edit-cancel">Cancelar</button>' : '') +
         '</div></form>') + '</div>';
@@ -1017,34 +1112,46 @@
       if (live) {
         var evs = state.events.filter(function (e) { return e.matchId === live.id; })
           .sort(function (a, b) { return (Number(a.minute) || 0) - (Number(b.minute) || 0); });
-        html += '<div style="text-align:center"><strong>' + esc(teamName(live.homeId)) + '</strong> ' + statusBadge(live.status) +
-          ' <strong>' + esc(teamName(live.awayId)) + '</strong></div>' +
-          '<div class="score-controls">' +
-          '<button type="button" class="round-btn" data-action="score" data-side="home" data-delta="-1" aria-label="Menos um gol do mandante">−</button>' +
-          '<button type="button" class="round-btn" data-action="score" data-side="home" data-delta="1" aria-label="Mais um gol do mandante">+</button>' +
-          '<div class="score">' + (Number(live.homeScore) || 0) + ' × ' + (Number(live.awayScore) || 0) + '</div>' +
-          '<button type="button" class="round-btn" data-action="score" data-side="away" data-delta="1" aria-label="Mais um gol do visitante">+</button>' +
-          '<button type="button" class="round-btn" data-action="score" data-side="away" data-delta="-1" aria-label="Menos um gol do visitante">−</button>' +
+        var homeTeam = byId(state.teams, live.homeId), awayTeam = byId(state.teams, live.awayId);
+        var quickTypes = [['gol', '⚽ Gol'], ['amarelo', '🟨 Amarelo'], ['vermelho', '🟥 Vermelho'], ['falta', '✋ Falta'], ['craque', '⭐ Craque']];
+        html += '<div class="match-console">' +
+          '<div class="match-top"><span>🗓️ ' + esc(matchWhen(live)) + '</span>' +
+          '<span>⏱️ Duração ' + esc(live.durationMin || 40) + ' min</span>' +
+          '<span class="match-clock" data-clock data-started="' + esc(live.startedAt || '') + '">' + matchClock(live) + '</span>' +
+          statusBadge(live.status) + (live.category ? '<span class="badge">' + esc(live.category) + '</span>' : '') +
+          (live.round ? '<span>Rodada ' + esc(live.round) + '</span>' : '') + '</div>' +
+          '<div class="match-versus">' +
+            '<div class="versus-team">' + crestHTML(homeTeam, 'crest-lg') + '<strong>' + esc(teamName(live.homeId)) + '</strong></div>' +
+            '<div class="versus-score"><div class="score">' + (Number(live.homeScore) || 0) + ' × ' + (Number(live.awayScore) || 0) + '</div>' +
+            '<div class="score-adjust">' +
+              '<button type="button" data-action="score" data-side="home" data-delta="-1" aria-label="Menos um gol do mandante">−</button>' +
+              '<button type="button" data-action="score" data-side="home" data-delta="1" aria-label="Mais um gol do mandante">+</button>' +
+              '<span></span>' +
+              '<button type="button" data-action="score" data-side="away" data-delta="1" aria-label="Mais um gol do visitante">+</button>' +
+              '<button type="button" data-action="score" data-side="away" data-delta="-1" aria-label="Menos um gol do visitante">−</button>' +
+            '</div></div>' +
+            '<div class="versus-team">' + crestHTML(awayTeam, 'crest-lg') + '<strong>' + esc(teamName(live.awayId)) + '</strong></div>' +
           '</div>' +
+          (live.venue ? '<p class="muted small match-venue">📍 ' + esc(live.venue) + '</p>' : '') +
+          (live.starPlayerId ? '<p class="star-line">⭐ Craque do jogo: <strong>' + esc(playerName(live.starPlayerId)) +
+            '</strong> (' + esc(teamName(live.starTeamId)) + ')</p>' : '') +
           '<div class="btn-row" style="justify-content:center">' +
           '<button type="button" class="btn small-btn" data-action="match-status" data-status="agendado">Agendado</button>' +
           '<button type="button" class="btn small-btn primary" data-action="match-status" data-status="ao-vivo">▶ Iniciar / ao vivo</button>' +
           '<button type="button" class="btn small-btn" data-action="match-status" data-status="encerrado">⏹ Encerrar</button></div>' +
-          '<h3>Registrar lance</h3><p class="muted small">Gol registrado aqui já soma no placar. Excluir o gol desfaz a soma.</p>' +
-          '<form data-form="event-add"><div class="form-grid">' +
-          '<div class="field"><label>Lance</label><select name="type">' +
-            '<option value="gol">⚽ Gol</option><option value="amarelo">🟨 Cartão amarelo</option>' +
-            '<option value="vermelho">🟥 Cartão vermelho</option><option value="falta">✋ Falta</option></select></div>' +
-          '<div class="field"><label>Equipe</label><select name="teamId" data-change="event-team">' +
-            teamOptions([byId(state.teams, live.homeId), byId(state.teams, live.awayId)].filter(Boolean), live.homeId) + '</select></div>' +
-          '<div class="field"><label>Autor (atleta)</label><select name="playerId" id="eventPlayer">' +
-            playerOptions(live.homeId) + '</select></div>' +
-          '<div class="field"><label>Minuto</label><input name="minute" type="number" min="0" max="200" placeholder="Ex.: 12"></div>' +
-          '</div><button class="btn primary" type="submit">Registrar lance</button></form>' +
+          '<h3>Lançamento em um clique</h3>' +
+          '<p class="muted small">Escolha o lance e toque no atleta: registra na hora, no minuto do cronômetro.</p>' +
+          '<div class="quick-menu" role="group" aria-label="Tipo de lançamento">' +
+            quickTypes.map(function (t) {
+              return '<button type="button" class="quick-type' + (ui.quickType === t[0] ? ' active' : '') +
+                '" data-action="quick-type" data-type="' + t[0] + '">' + t[1] + '</button>';
+            }).join('') + '</div>' +
+          '<div class="lineups-side">' + lineupQuickHTML(homeTeam, live) + lineupQuickHTML(awayTeam, live) + '</div>' +
           (evs.length ? '<h3>Lances do jogo</h3>' + evs.map(function (e) {
               return '<div class="person"><div class="person-info">' + eventLabel(e) + '</div>' +
                 '<button type="button" class="btn small-btn danger" data-action="event-delete" data-id="' + esc(e.id) + '">Excluir</button></div>';
-            }).join('') : '<p class="muted small">Nenhum lance registrado neste jogo.</p>');
+            }).join('') : '<p class="muted small">Nenhum lance registrado neste jogo.</p>') +
+          '</div>';
       }
     }
     html += '</div>';
@@ -1054,11 +1161,18 @@
       (matches.length ? matches.slice().sort(function (a, b) {
           return (Number(a.round) || 99) - (Number(b.round) || 99) || String(a.date || '').localeCompare(String(b.date || ''));
         }).map(function (x) {
-          return '<div class="person"><div class="person-info"><strong>' + esc(teamName(x.homeId)) + ' ' +
-            (Number(x.homeScore) || 0) + ' × ' + (Number(x.awayScore) || 0) + ' ' + esc(teamName(x.awayId)) + '</strong>' +
-            '<span class="muted small">' + [x.category, x.round ? 'Rodada ' + x.round : '', fmtDate(x.date), x.venue]
-              .filter(Boolean).map(esc).join(' · ') + '</span> ' + statusBadge(x.status) + '</div>' +
-            '<div class="btn-row" style="margin:0">' +
+          var ht = byId(state.teams, x.homeId), at = byId(state.teams, x.awayId);
+          return '<div class="match org-match-row">' +
+            '<div class="match-top"><span>🗓️ ' + esc(matchWhen(x)) + '</span><span>⏱️ ' + esc(x.durationMin || 40) + ' min</span>' +
+            (x.status === 'ao-vivo' ? '<span class="match-clock" data-clock data-started="' + esc(x.startedAt || '') + '">' + matchClock(x) + '</span>' : '') +
+            statusBadge(x.status) + (x.category ? '<span class="badge">' + esc(x.category) + '</span>' : '') +
+            (x.round ? '<span>Rodada ' + esc(x.round) + '</span>' : '') + '</div>' +
+            '<div class="team-side">' + crestHTML(ht, 'crest-lg') + '<div class="team-name">' + esc(teamName(x.homeId)) + '</div></div>' +
+            '<div class="score">' + (Number(x.homeScore) || 0) + ' × ' + (Number(x.awayScore) || 0) + '</div>' +
+            '<div class="team-side away">' + crestHTML(at, 'crest-lg') + '<div class="team-name away">' + esc(teamName(x.awayId)) + '</div></div>' +
+            '<div class="meta">' + (x.venue ? '<span>📍 ' + esc(x.venue) + '</span>' : '') +
+            (x.starPlayerId ? '<span>⭐ Craque: ' + esc(playerName(x.starPlayerId)) + '</span>' : '') + '</div>' +
+            '<div class="btn-row match-row-actions">' +
             '<button type="button" class="btn small-btn" data-action="match-live-open" data-id="' + esc(x.id) + '">Placar</button>' +
             '<button type="button" class="btn small-btn" data-action="match-edit" data-id="' + esc(x.id) + '">Editar</button>' +
             '<button type="button" class="btn small-btn danger" data-action="match-delete" data-id="' + esc(x.id) + '">Excluir</button>' +
@@ -1683,7 +1797,9 @@
           state.teams = state.teams.filter(function (t) { return t.id !== id; });
           state.players = state.players.filter(function (p) { return p.teamId !== id; });
           state.documents = state.documents.filter(function (d) { return d.teamId !== id; });
-          state.matches = state.matches.filter(function (m) { return m.homeId !== id && m.awayId !== id; });
+          var removedMatchIds = state.matches.filter(function (m) { return m.homeId === id || m.awayId === id; }).map(function (m) { return m.id; });
+          state.matches = state.matches.filter(function (m) { return removedMatchIds.indexOf(m.id) < 0; });
+          state.events = state.events.filter(function (e) { return e.teamId !== id && removedMatchIds.indexOf(e.matchId) < 0; });
         }, 'Equipe excluída.');
         break;
       }
@@ -1746,7 +1862,7 @@
         mutate(function () {
           if (side === 'home') live.homeScore = Math.max(0, (Number(live.homeScore) || 0) + delta);
           else live.awayScore = Math.max(0, (Number(live.awayScore) || 0) + delta);
-          if (live.status === 'agendado') live.status = 'ao-vivo';
+          if (live.status === 'agendado') { live.status = 'ao-vivo'; live.startedAt = Date.now(); }
         });
         break;
       }
@@ -1754,8 +1870,33 @@
         var live2 = byId(state.matches, ui.liveMatchId);
         if (!client || !live2 || live2.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
         var status = el.getAttribute('data-status');
-        mutate(function () { live2.status = status; },
+        mutate(function () { live2.status = status; if (status === 'ao-vivo' && !live2.startedAt) live2.startedAt = Date.now(); if (status === 'agendado') live2.startedAt = ''; },
           status === 'ao-vivo' ? 'Jogo ao vivo 🔴' : status === 'encerrado' ? 'Jogo encerrado ✅' : 'Jogo voltou para agendado.');
+        break;
+      }
+      case 'quick-type': ui.quickType = el.getAttribute('data-type') || 'gol'; render(); break;
+      case 'quick-event': {
+        var liveQ = byId(state.matches, ui.liveMatchId);
+        var playerQ = byId(state.players, id);
+        var teamQ = el.getAttribute('data-team');
+        if (!client || !liveQ || liveQ.clientId !== client.id || !playerQ || playerQ.teamId !== teamQ) return;
+        var typeQ = ui.quickType || 'gol';
+        var minuteQ = matchElapsedMin(liveQ);
+        mutate(function () {
+          if (liveQ.status === 'agendado') { liveQ.status = 'ao-vivo'; liveQ.startedAt = Date.now(); minuteQ = 0; }
+          if (typeQ === 'craque') {
+            state.events = state.events.filter(function (e) { return !(e.matchId === liveQ.id && e.type === 'craque'); });
+            liveQ.starPlayerId = playerQ.id; liveQ.starTeamId = teamQ;
+          }
+          state.events.push({ id: uid('event'), matchId: liveQ.id, competitionId: liveQ.competitionId,
+            clientId: client.id, teamId: teamQ, playerId: playerQ.id, playerName: playerQ.name,
+            type: typeQ, minute: minuteQ });
+          if (typeQ === 'gol') {
+            if (teamQ === liveQ.homeId) liveQ.homeScore = (Number(liveQ.homeScore) || 0) + 1;
+            if (teamQ === liveQ.awayId) liveQ.awayScore = (Number(liveQ.awayScore) || 0) + 1;
+          }
+        }, typeQ === 'craque' ? '⭐ Craque do jogo: ' + (playerQ.nickname || playerQ.name)
+          : 'Lance registrado ✅ ' + (playerQ.nickname || playerQ.name) + ' · ' + minuteQ + "'");
         break;
       }
       case 'event-delete': {
@@ -1763,6 +1904,10 @@
         if (!client || !ev || ev.clientId !== client.id) return;
         mutate(function () {
           state.events = state.events.filter(function (e) { return e.id !== id; });
+          if (ev.type === 'craque') {
+            var matchC = byId(state.matches, ev.matchId);
+            if (matchC && matchC.starPlayerId === ev.playerId) { matchC.starPlayerId = ''; matchC.starTeamId = ''; }
+          }
           if (ev.type === 'gol') {
             var match2 = byId(state.matches, ev.matchId);
             if (match2) {
@@ -1891,6 +2036,7 @@
             team2.schoolId = schoolId;
             team2.status = String(data.get('status') || 'confirmada');
             team2.rosterOpen = !!data.get('rosterOpen');
+            team2.logoMode = String(data.get('logoMode') || 'auto');
             if (logoUrl) team2.logo = logoUrl;
             else if (!existingTeam && school && school.logo) team2.logo = school.logo; // reaproveita logo da escola
             if (!existingTeam) state.teams.push(team2);
@@ -1915,6 +2061,7 @@
           mutate(function () {
             var school2 = existingSchool || { id: uid('school'), clientId: client.id, logo: '' };
             school2.name = String(data.get('name') || '').trim();
+            school2.logoMode = String(data.get('logoMode') || 'auto');
             if (logoUrl) {
               school2.logo = logoUrl;
               // Logo novo vale para as equipes da escola que ainda não têm logo próprio diferente
@@ -1957,7 +2104,7 @@
                 category: category, round: rIdx + 1,
                 homeId: pair.homeId, awayId: pair.awayId,
                 date: '', venue: venue || comp3.venue || '',
-                status: 'agendado', homeScore: 0, awayScore: 0
+                status: 'agendado', homeScore: 0, awayScore: 0, durationMin: Number(data.get('durationMin')) || 40, startedAt: '', starPlayerId: '', starTeamId: ''
               });
             });
           });
@@ -1984,6 +2131,7 @@
           match.awayId = awayId;
           match.date = String(data.get('date') || '');
           match.venue = String(data.get('venue') || '').trim();
+          match.durationMin = Number(data.get('durationMin')) || 40;
           if (!existingMatch) state.matches.push(match);
           ui.editMatchId = '';
         }, existingMatch ? 'Jogo atualizado ✅' : 'Jogo adicionado ✅');
@@ -2101,6 +2249,14 @@
         render();
       });
     });
+    setInterval(function () {
+      $all('[data-clock]').forEach(function (el) {
+        var started = Number(el.getAttribute('data-started'));
+        if (!started) { el.textContent = '00:00'; return; }
+        var total = Math.max(0, Math.floor((Date.now() - started) / 1000));
+        el.textContent = String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+      });
+    }, 1000);
     document.addEventListener('click', function (e) {
       var el = e.target.closest ? e.target.closest('[data-action]') : null;
       if (el) handleAction(el.getAttribute('data-action'), el);

@@ -19,7 +19,7 @@
  *   documents:    [{ id, clientId, competitionId, teamId, playerId, type,
  *                    status, url, demo }],
  *   matches:      [{ id, clientId, competitionId, category, round, date, time,
- *                    venue, homeTeamId, awayTeamId, homeScore, awayScore,
+ *                    venue, homeId, awayId, homeScore, awayScore, durationMin, startedAt, starPlayerId,
  *                    status, public }],
  *   events:       [{ id, clientId, competitionId, matchId, teamId, playerId,
  *                    playerName, type, minute, public }],
@@ -85,9 +85,10 @@
         modality: 'Futsal',
         categories: ['SUB9', 'SUB11'],
         venue: 'Quadra Mayer — Alvorada/RS',
-        format: 'A definir',
-        fee: 0,
-        slots: 0,
+        format: 'Pontos corridos',
+        fee: 150,
+        slots: 14,
+        startDate: '2027-03-06',
         status: 'inscricoes',
         public: true
       }
@@ -133,26 +134,30 @@
       });
     });
 
-    // Taça João Weren (clientId 'admin'): equipe Alleanza.
-    schools.push({
-      id: 'escola-alleanza-taca',
-      clientId: 'admin',
-      name: 'Alleanza',
-      contact: '',
-      logoUrl: ''
-    });
-    teams.push({
-      id: 'equipe-alleanza-taca-sub11',
-      clientId: 'admin',
-      competitionId: COMP_TACA,
-      schoolId: 'escola-alleanza-taca',
-      name: 'Alleanza',
-      category: 'SUB11',
-      accessCode: 'EQUIPE-DEMO-TACA',
-      coach: '',
-      contact: '',
-      logoUrl: '',
-      public: true
+    // Taça João Weren (clientId 'admin', Quadra Mayer): escolas/equipes
+    // cadastradas nas categorias SUB9 e SUB11. Sem logo enviada, a tela usa
+    // o escudo generalizado gerado a partir do nome (logoMode 'gerado').
+    [
+      { name: 'Caracas', category: 'SUB9' },
+      { name: 'Arecuja', category: 'SUB9' },
+      { name: 'Atlético Baixada', category: 'SUB9' },
+      { name: 'Alleanza', category: 'SUB9' },
+      { name: 'Projeto Porto Novo', category: 'SUB11' },
+      { name: 'AFCA', category: 'SUB11' },
+      { name: 'Scuola Calcio Roma', category: 'SUB11' },
+      { name: 'Alleanza', category: 'SUB11' }
+    ].forEach(function (def, i) {
+      var schoolId = 'escola-' + slug(def.name) + '-taca';
+      if (!schools.some(function (x) { return x.id === schoolId; })) {
+        schools.push({ id: schoolId, clientId: 'admin', name: def.name, contact: '', logoUrl: '', logoMode: 'gerado' });
+      }
+      teams.push({
+        id: 'equipe-' + slug(def.name) + '-taca-' + slug(def.category),
+        clientId: 'admin', competitionId: COMP_TACA, schoolId: schoolId,
+        name: def.name, category: def.category,
+        accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
+        coach: '', contact: '', logoUrl: '', logoMode: 'gerado', public: true
+      });
     });
 
     // ---- Atletas e documentos FICTÍCIOS (demo) ----
@@ -224,8 +229,12 @@
           date: finished ? '2026-03-0' + (7 + ci) : '2026-03-14',
           time: ['09:00', '10:00', '11:00'][mi],
           venue: 'Quadra Stochero — Alvorada/RS',
-          homeTeamId: home.id,
-          awayTeamId: away.id,
+          homeId: home.id,
+          awayId: away.id,
+          durationMin: 40,
+          startedAt: '',
+          starPlayerId: '',
+          starTeamId: '',
           homeScore: finished ? goalPlan[mi].home : null,
           awayScore: finished ? goalPlan[mi].away : null,
           status: finished ? 'encerrado' : 'agendado',

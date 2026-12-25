@@ -352,3 +352,31 @@ body{background:radial-gradient(900px 500px at 50% -10%,color-mix(in srgb,var(--
 .cover-preview{display:block;width:100%;max-height:170px;object-fit:cover;border-radius:12px;
   border:1px solid var(--border);margin-bottom:9px}
 @media(prefers-reduced-motion:reduce){.menu-item{transition:none}.menu-item:hover{transform:none}}
+
+/* Console do jogo: horário/duração em cima, equipes lado a lado,
+   lançamento em um clique com as duas escalações visíveis. */
+.match-top{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:center;color:var(--muted);font-size:13px;font-weight:700;margin-bottom:8px}
+.match-clock{font-variant-numeric:tabular-nums;background:var(--bg2);border:1px solid var(--border);border-radius:999px;padding:2px 10px;color:var(--text)}
+.match-console{margin-top:14px}
+.match-versus{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;text-align:center}
+.versus-team{display:grid;justify-items:center;gap:6px;min-width:0}
+.versus-team strong{line-height:1.2;overflow-wrap:anywhere}
+.versus-score .score{font-size:clamp(34px,9vw,52px);font-weight:900;min-width:118px}
+.score-adjust{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:6px}
+.score-adjust button{min-height:34px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:18px;font-weight:900;cursor:pointer}
+.match-venue,.star-line{text-align:center;margin:8px 0 0}
+.quick-menu{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:10px 0 14px}
+.quick-type{min-height:52px;border-radius:14px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-weight:900;cursor:pointer;padding:6px 2px}
+.quick-type.active{background:var(--accent);color:#04150c;border-color:var(--accent);box-shadow:0 10px 24px rgba(0,0,0,.28)}
+.lineups-side{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.lineup-col{min-width:0}
+.lineup-col h4{display:flex;align-items:center;gap:6px;margin:0 0 8px;line-height:1.2}
+.player-quick{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:52px;margin:0 0 7px;padding:8px;border-radius:14px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer}
+.player-quick:active{transform:scale(.98)}
+.player-quick.is-star{border-color:#f5c542;box-shadow:0 0 0 1px #f5c542 inset}
+.player-num{display:grid;place-items:center;width:34px;height:34px;flex:0 0 auto;border-radius:50%;background:var(--bg2);font-weight:900}
+.player-quick-name{flex:1;min-width:0;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.player-quick-name small{display:block;color:var(--muted);font-weight:600}
+.player-marks{white-space:nowrap}
+.org-match-row .match-row-actions{grid-column:1/-1;justify-content:center;margin:8px 0 0}
+@media(max-width:640px){.quick-menu{grid-template-columns:repeat(3,1fr)}.lineups-side{gap:8px}.versus-score .score{min-width:92px}.match .crest-lg{width:52px;height:58px}}
