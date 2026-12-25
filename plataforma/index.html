@@ -6,26 +6,40 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="MasterLeague MKT Prosp — tabela, jogos, artilharia, elencos e carteirinhas.">
+<meta name="description" content="MasterLeague — tabela, jogos ao vivo, artilharia, elencos e carteirinhas de competições de futsal.">
+<meta name="theme-color" content="#060f24">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MasterLeague">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap">
 <title>MasterLeague · MKT Prosp</title>
-<link rel="stylesheet" href="styles.css?v=20261225083146">
-<link rel="stylesheet" href="../shared/premium.css?v=20261225083146">
-<link rel="stylesheet" href="../shared/mascot.css?v=20261225083146">
-<link rel="stylesheet" href="../shared/themes.css?v=20261225083146">
-<script src="../shared/themes.js?v=20261225083146"></script>
+<link rel="stylesheet" href="styles.css?v=20261225220000">
+<link rel="stylesheet" href="../shared/premium.css?v=20261225220000">
+<link rel="stylesheet" href="../shared/mascot.css?v=20261225220000">
+<link rel="stylesheet" href="../shared/themes.css?v=20261225220000">
+<link rel="stylesheet" href="../shared/pro.css?v=20261225220000">
+<script src="../shared/themes.js?v=20261225220000"></script>
 </head>
 <body>
 <header class="topbar no-print">
   <div class="brand">
-    <span class="brand-mark" aria-hidden="true">mp</span>
+    <span class="brand-mark" aria-hidden="true">ML</span>
     <div class="brand-text">
       <strong>MasterLeague</strong>
       <small>MKT Prosp</small>
     </div>
   </div>
+  <div class="top-actions">
+  <button type="button" class="btn small-btn install-btn" data-install hidden>📤 Instalar app</button>
   <div class="theme-picker-wrap" data-theme-picker>
     <button type="button" class="theme-toggle" data-theme-toggle aria-haspopup="true" aria-expanded="false" aria-controls="themePanel" aria-label="Escolher cor do tema">
-      <span data-theme-current>🔵 Azul</span><span aria-hidden="true">▾</span>
+      <span class="theme-swatch" aria-hidden="true"></span><span data-theme-current-name>Azul</span>
     </button>
     <section class="theme-panel" id="themePanel" data-theme-panel hidden aria-label="Cores do tema">
       <div class="theme-options" role="radiogroup" aria-label="Três cores da MasterLeague">
@@ -35,19 +49,22 @@
       </div>
     </section>
   </div>
+  </div>
 </header>
 
 <nav class="main-nav no-print" aria-label="Áreas da plataforma">
-  <button type="button" data-nav="inicio" class="nav-btn">🏠 Início</button>
-  <button type="button" data-nav="publico" class="nav-btn">👀 Visitante</button>
-  <button type="button" data-nav="organizador" class="nav-btn">🗂️ Organizador</button>
-  <button type="button" data-nav="equipe" class="nav-btn">👕 Minha equipe</button>
+  <button type="button" data-nav="inicio" class="nav-btn">🏠 <span>Início</span></button>
+  <button type="button" data-nav="publico" class="nav-btn">🏆 <span>Competições</span></button>
+  <button type="button" data-nav="organizador" class="nav-btn">🗂️ <span>Organizador</span></button>
+  <button type="button" data-nav="equipe" class="nav-btn">👕 <span>Minha equipe</span></button>
 </nav>
 
 <main id="app" class="app" aria-live="polite">
-  <div class="card loading-card">
-    <div class="spinner" aria-hidden="true"></div>
-    <p>Carregando competições…</p>
+  <div class="card loading-card" aria-label="Carregando competições">
+    <div class="skel hero-skel"></div>
+    <div class="skel row"></div>
+    <div class="skel row"></div>
+    <p class="sr-only">Carregando competições…</p>
   </div>
 </main>
 
@@ -63,16 +80,18 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <!-- Configuração compartilhada (opcional: sem ela, o app roda em modo demo) -->
-<script src="../shared/firebase-config.js?v=20261225083146" onerror="window.__pcSemFirebaseConfig=true"></script>
-<script src="../shared/tournament.js?v=20261225083146"></script>
-<script src="../shared/seed.js?v=20261225083146" onerror="window.__pcSemSeed=true"></script>
-<script src="../shared/store.js?v=20261225083146" onerror="window.__pcSemStore=true"></script>
-<script src="../shared/crest.js?v=20261225083146"></script>
-<script src="../shared/eligibility.js?v=20261225083146"></script>
-<script src="../shared/roster.js?v=20261225083146"></script>
-<script src="../shared/auth.js?v=20261225083146"></script>
-<script src="../shared/premium.js?v=20261225083146"></script>
-<script src="../shared/mascot.js?v=20261225083146"></script>
-<script src="app.js?v=20261225083146"></script>
+<script src="../shared/firebase-config.js?v=20261225220000" onerror="window.__pcSemFirebaseConfig=true"></script>
+<script src="../shared/tournament.js?v=20261225220000"></script>
+<script src="../shared/seed.js?v=20261225220000" onerror="window.__pcSemSeed=true"></script>
+<script src="../shared/store.js?v=20261225220000" onerror="window.__pcSemStore=true"></script>
+<script src="../shared/crest.js?v=20261225220000"></script>
+<script src="../shared/eligibility.js?v=20261225220000"></script>
+<script src="../shared/roster.js?v=20261225220000"></script>
+<script src="../shared/auth.js?v=20261225220000"></script>
+<script src="../shared/premium.js?v=20261225220000"></script>
+<script src="../shared/mascot.js?v=20261225220000"></script>
+<script src="../shared/icons.js?v=20261225220000"></script>
+<script src="../shared/shareart.js?v=20261225220000"></script>
+<script src="app.js?v=20261225220000"></script>
 </body>
 </html>

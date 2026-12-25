@@ -142,6 +142,6 @@ assert(app.includes('comp.organizerName') && app.includes('comp.organizerContact
   'organizador aparece no cabeçalho público');
 assert(app.includes("'••••••'") && app.includes('team-toggle-code'),
   'código de elenco continua oculto até tocar no olho');
-assert(platformIndex.includes('shared/seed.js?v=20261225083146'), 'seed versionado');
+assert(platformIndex.includes('shared/seed.js?v=20261225220000'), 'seed versionado');
 
 console.log('liga-extremo-sul.test.js: SUB17, 11 equipes, migração e códigos OK');
