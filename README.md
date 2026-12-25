@@ -16,6 +16,7 @@ Venda pelo direct do Instagram [@mkt.prosp](https://www.instagram.com/mkt.prosp/
 ├── plataforma/   Plataforma do organizador, das equipes e do público
 ├── gestao/       Painel do Aimoré: clientes, liberar/travar, pagamentos
 ├── shared/
+│   ├── tournament.js               Gerador grupos + mata-mata (window.MLTournament)
 │   ├── seed.js                     Estado de demonstração (window.PCSeed)
 │   ├── store.js                    Camada de dados (window.PCStore)
 │   └── firebase-config.example.js  Modelo da configuração do Firebase
@@ -74,7 +75,14 @@ No **modo demo**, os dados ficam no `localStorage` do navegador
 (chave `pc_state_v2`) e nascem do seed: cliente **Liga Prime** (Robert
 Almeida, venda paga), competição SUB9/SUB11/SUB15 na
 Quadra Stochero (Alvorada/RS) com 9 equipes públicas, e a **Taça João Weren**
-na Quadra Mayer com a equipe Alleanza. Atletas, documentos, jogos e gols do
+na Quadra Mayer com **simulação de 4 grupos + mata-mata** por categoria
+(SUB9/SUB11; equipes de simulação marcadas com selo na tela). O campo
+**Organograma** (visitante e organizador) mostra os grupos com tabela e
+jogos e a chave das quartas/semifinais/final com placeholder **1º A**,
+**Vencedor QF1**… até classificar. O organizador gera o mesmo formato em
+qualquer competição em **Jogos → Gerar grupos + mata-mata**
+(`shared/tournament.js`). Clicar num escudo abre a escalação daquela equipe
+já filtrada pela categoria dela. Atletas, documentos, jogos e gols do
 seed são **fictícios** (marcados `demo`), só para tabela e artilharia
 funcionarem. Para zerar a demo, apague o `localStorage` do site no navegador.
 

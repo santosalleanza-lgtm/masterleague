@@ -85,9 +85,10 @@
         modality: 'Futsal',
         categories: ['SUB9', 'SUB11'],
         venue: 'Quadra Mayer — Alvorada/RS',
-        format: 'Pontos corridos',
+        format: 'Grupos + mata-mata', groupCount: 4, qualifiersPerGroup: 2,
+        groupsSimulationSeeded: true, simulationNote: 'Simulação: 4 grupos por categoria; equipes marcadas como simulação completam a chave.',
         fee: 150,
-        slots: 14,
+        slots: 24,
         startDate: '2027-03-06', seasonYear: 2027,
         status: 'inscricoes',
         public: true
@@ -137,7 +138,12 @@
     // Taça João Weren (clientId 'admin', Quadra Mayer): escolas/equipes
     // cadastradas nas categorias SUB9 e SUB11. Sem logo enviada, a tela usa
     // o escudo generalizado gerado a partir do nome (logoMode 'gerado').
-    [
+    /* Simulação pedida pelo Aimoré: 12 equipes por categoria = 4 grupos de
+       3, jogos entre elas e mata-mata (quartas/semi/final). As equipes de
+       simulação são marcadas simulated:true e aparecem com selo na tela —
+       não são participantes reais confirmados. */
+    var simulatedNames = ['Falcões', 'Águias', 'Tubarões', 'Leões', 'Tigres', 'Lobos', 'Panteras', 'Guerreiros'];
+    var tacaDefs = [
       { name: 'Caracas', category: 'SUB9' },
       { name: 'Arecuja', category: 'SUB9' },
       { name: 'Atlético Baixada', category: 'SUB9' },
@@ -146,7 +152,13 @@
       { name: 'AFCA', category: 'SUB11' },
       { name: 'Scuola Calcio Roma', category: 'SUB11' },
       { name: 'Alleanza', category: 'SUB11' }
-    ].forEach(function (def, i) {
+    ];
+    ['SUB9', 'SUB11'].forEach(function (cat) {
+      simulatedNames.forEach(function (name) {
+        tacaDefs.push({ name: name, category: cat, simulated: true });
+      });
+    });
+    tacaDefs.forEach(function (def, i) {
       var schoolId = 'escola-' + slug(def.name) + '-taca';
       if (!schools.some(function (x) { return x.id === schoolId; })) {
         schools.push({ id: schoolId, clientId: 'admin', name: def.name, contact: '', logoUrl: '', logoMode: 'gerado' });
@@ -156,7 +168,8 @@
         clientId: 'admin', competitionId: COMP_TACA, schoolId: schoolId,
         name: def.name, category: def.category,
         accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
-        coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true, public: true
+        coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true,
+        simulated: !!def.simulated, public: true
       });
     });
 
@@ -268,6 +281,42 @@
         }
       });
     });
+
+    /* Taça João Weren — simulação 4 grupos + mata-mata por categoria,
+       gerada pelo módulo reutilizável shared/tournament.js. Classificados
+       entram como placeholder (1º A, 2º D...) e só viram equipe quando o
+       grupo termina; idem vencedor das quartas/semi. */
+    if (window.MLTournament) {
+      ['SUB9', 'SUB11'].forEach(function (cat, ci) {
+        var catTeams = teams.filter(function (t) {
+          return t.competitionId === COMP_TACA && t.category === cat;
+        });
+        var built = window.MLTournament.build({
+          teamIds: catTeams.map(function (t) { return t.id; }),
+          groupCount: 4, qualifiersPerGroup: 2
+        });
+        window.MLTournament.schedule(built.matches, {
+          startDate: '2027-03-06', venue: 'Quadra Mayer — Alvorada/RS',
+          durationMin: 40, firstHour: ci === 0 ? 9 : 14
+        });
+        built.matches.forEach(function (spec, mi) {
+          matches.push({
+            id: 'jogo-taca-' + slug(cat) + '-' + (spec.phase === 'grupos'
+              ? 'grupo-' + spec.group.toLowerCase() + '-r' + spec.round + '-' + mi
+              : spec.bracketKey.toLowerCase()),
+            clientId: 'admin', competitionId: COMP_TACA, category: cat,
+            phase: spec.phase, group: spec.group, round: spec.round,
+            bracketKey: spec.bracketKey, stageLabel: spec.stageLabel,
+            homeId: spec.homeId, awayId: spec.awayId,
+            homeSlot: spec.homeSlot, awaySlot: spec.awaySlot,
+            date: spec.date, time: spec.time, venue: spec.venue,
+            durationMin: spec.durationMin, startedAt: '', starPlayerId: '', starTeamId: '',
+            homeScore: null, awayScore: null, status: 'agendado',
+            simulated: true, public: true
+          });
+        });
+      });
+    }
 
     return {
       clients: clients,

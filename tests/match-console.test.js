@@ -3,11 +3,13 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+const tournamentSrc = fs.readFileSync('shared/tournament.js', 'utf8');
 const seedSrc = fs.readFileSync('shared/seed.js', 'utf8');
 const appSrc = fs.readFileSync('plataforma/app.js', 'utf8');
 const css = fs.readFileSync('plataforma/styles.css', 'utf8');
 
 const sandbox = { window: {} };
+vm.runInNewContext(tournamentSrc, sandbox);
 vm.runInNewContext(seedSrc, sandbox);
 const state = sandbox.window.PCSeed();
 
@@ -15,8 +17,8 @@ const state = sandbox.window.PCSeed();
 const taca = state.competitions.find(c => c.id === 'comp-taca-joao-weren');
 assert(taca && /Quadra Mayer/.test(taca.venue));
 const tacaTeams = state.teams.filter(t => t.competitionId === taca.id);
-assert.strictEqual(tacaTeams.filter(t => t.category === 'SUB9').length, 4);
-assert.strictEqual(tacaTeams.filter(t => t.category === 'SUB11').length, 4);
+assert.strictEqual(tacaTeams.filter(t => t.category === 'SUB9').length, 12); // simulação 4 grupos de 3
+assert.strictEqual(tacaTeams.filter(t => t.category === 'SUB11').length, 12);
 assert(tacaTeams.some(t => t.name === 'Alleanza' && t.category === 'SUB9'));
 assert(tacaTeams.every(t => t.logoMode === 'gerado' && t.schoolId));
 assert(state.schools.filter(s => s.clientId === 'admin').length >= 7);
@@ -25,14 +27,14 @@ assert(state.schools.filter(s => s.clientId === 'admin').length >= 7);
 const teamIds = new Set(state.teams.map(t => t.id));
 assert(state.matches.length > 0);
 state.matches.forEach(m => {
-  assert(teamIds.has(m.homeId), 'mandante existe: ' + m.id);
-  assert(teamIds.has(m.awayId), 'visitante existe: ' + m.id);
+  assert(teamIds.has(m.homeId) || (m.phase === 'mata-mata' && m.homeSlot), 'mandante existe ou placeholder: ' + m.id);
+  assert(teamIds.has(m.awayId) || (m.phase === 'mata-mata' && m.awaySlot), 'visitante existe ou placeholder: ' + m.id);
   assert(!('homeTeamId' in m) && !('awayTeamId' in m));
   assert.strictEqual(m.durationMin, 40);
 });
 assert(!appSrc.includes("'Equipe removida'"), 'tela nunca exibe Equipe removida');
 assert(appSrc.includes('m.homeId = m.homeTeamId'), 'migração de estado antigo');
-assert(appSrc.includes('teamIds[m.homeId] && teamIds[m.awayId]'), 'jogo órfão descartado na migração');
+assert(appSrc.includes('homeOk && awayOk'), 'jogo órfão descartado, placeholder do mata-mata mantido');
 
 // Logo generalizada nos cadastros de escola/equipe.
 assert(appSrc.includes('Escudo generalizado (gerado pelo nome)'));

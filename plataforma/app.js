@@ -159,10 +159,10 @@
     authProvider: sessionStorage.getItem('pc-auth-provider') || '',
     publicCompId: '',
     publicCategory: '',
-    publicTab: 'tabela',        // tabela | jogos | artilharia | equipes | escalacao
+    publicTab: 'tabela',        // tabela | jogos | artilharia | equipes | escalacao | organograma
     publicSearch: '', publicTeamId: '', publicRoute: false,
     orgClientId: sessionStorage.getItem('pc-org-client') || '',
-    orgTab: 'competicoes',      // competicoes | equipes | escolas | jogos | documentos | carteirinhas | atletas
+    orgTab: 'competicoes',      // competicoes | equipes | escolas | jogos | organograma | documentos | carteirinhas | atletas
     orgCompId: '',
     orgCategory: '', orgTeamCategory: '',
     editCompId: '', editTeamId: '', editSchoolId: '', editMatchId: '', editPlayerId: '',
@@ -185,15 +185,24 @@
     base.competitions.forEach(function (c) {
       if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
     });
-    // Taça João Weren: garante escolas/equipes SUB9/SUB11 em estados antigos.
+    // Taça João Weren: garante escolas/equipes SUB9/SUB11 em estados antigos
+    // e a simulação 4 grupos + mata-mata por categoria (equipes de
+    // simulação marcadas simulated:true, com selo na tela).
     var taca = base.competitions.filter(function (c) { return c.id === 'comp-taca-joao-weren'; })[0];
     if (taca) {
       if (!taca.venue) taca.venue = 'Quadra Mayer — Alvorada/RS';
       if (!Array.isArray(taca.categories) || !taca.categories.length) taca.categories = ['SUB9', 'SUB11'];
-      [['Caracas','SUB9'],['Arecuja','SUB9'],['Atlético Baixada','SUB9'],['Alleanza','SUB9'],
-       ['Projeto Porto Novo','SUB11'],['AFCA','SUB11'],['Scuola Calcio Roma','SUB11'],['Alleanza','SUB11']]
-      .forEach(function (def, i) {
-        var slug = def[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      var slugify = function (name) {
+        return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      };
+      var tacaDefs = [['Caracas','SUB9'],['Arecuja','SUB9'],['Atlético Baixada','SUB9'],['Alleanza','SUB9'],
+       ['Projeto Porto Novo','SUB11'],['AFCA','SUB11'],['Scuola Calcio Roma','SUB11'],['Alleanza','SUB11']];
+      ['SUB9', 'SUB11'].forEach(function (cat) {
+        ['Falcões', 'Águias', 'Tubarões', 'Leões', 'Tigres', 'Lobos', 'Panteras', 'Guerreiros']
+          .forEach(function (name) { tacaDefs.push([name, cat, true]); });
+      });
+      tacaDefs.forEach(function (def, i) {
+        var slug = slugify(def[0]);
         var schoolId = 'escola-' + slug + '-taca';
         if (!base.schools.some(function (x) { return x.id === schoolId; })) {
           base.schools.push({ id: schoolId, clientId: 'admin', name: def[0], contact: '', logoUrl: '', logoMode: 'gerado' });
@@ -202,9 +211,46 @@
         if (!base.teams.some(function (x) { return x.id === teamId; })) {
           base.teams.push({ id: teamId, clientId: 'admin', competitionId: taca.id, schoolId: schoolId,
             name: def[0], category: def[1], accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
-            coach: '', contact: '', logoUrl: '', logoMode: 'gerado', public: true });
+            coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true,
+            simulated: !!def[2], public: true });
         }
       });
+      if (!taca.groupsSimulationSeeded && window.MLTournament &&
+          !base.matches.some(function (m) { return m.competitionId === taca.id; })) {
+        taca.format = 'Grupos + mata-mata';
+        taca.groupCount = 4; taca.qualifiersPerGroup = 2; taca.slots = 24;
+        taca.simulationNote = 'Simulação: 4 grupos por categoria; equipes marcadas como simulação completam a chave.';
+        ['SUB9', 'SUB11'].forEach(function (cat, ci) {
+          var catTeams = base.teams.filter(function (t) {
+            return t.competitionId === taca.id && t.category === cat;
+          });
+          var built = window.MLTournament.build({
+            teamIds: catTeams.map(function (t) { return t.id; }),
+            groupCount: 4, qualifiersPerGroup: 2
+          });
+          window.MLTournament.schedule(built.matches, {
+            startDate: taca.startDate || '2027-03-06', venue: taca.venue,
+            durationMin: 40, firstHour: ci === 0 ? 9 : 14
+          });
+          built.matches.forEach(function (spec, mi) {
+            base.matches.push({
+              id: 'jogo-taca-' + cat.toLowerCase() + '-' + (spec.phase === 'grupos'
+                ? 'grupo-' + spec.group.toLowerCase() + '-r' + spec.round + '-' + mi
+                : spec.bracketKey.toLowerCase()),
+              clientId: 'admin', competitionId: taca.id, category: cat,
+              phase: spec.phase, group: spec.group, round: spec.round,
+              bracketKey: spec.bracketKey, stageLabel: spec.stageLabel,
+              homeId: spec.homeId, awayId: spec.awayId,
+              homeSlot: spec.homeSlot, awaySlot: spec.awaySlot,
+              date: spec.date, time: spec.time, venue: spec.venue,
+              durationMin: spec.durationMin, startedAt: '', starPlayerId: '', starTeamId: '',
+              homeScore: null, awayScore: null, status: 'agendado',
+              simulated: true, public: true
+            });
+          });
+        });
+        taca.groupsSimulationSeeded = true;
+      }
     }
     // Bug "Equipe removida": seed antigo usava homeTeamId/awayTeamId e a tela
     // lia homeId/awayId. Migra os campos e descarta jogo órfão (equipe que
@@ -219,13 +265,29 @@
       var teamIds = {}; base.teams.forEach(function (t) { teamIds[t.id] = true; });
       var compIds = {}; base.competitions.forEach(function (c) { compIds[c.id] = true; });
       base.matches = base.matches.filter(function (m) {
-        return teamIds[m.homeId] && teamIds[m.awayId] && (!m.competitionId || compIds[m.competitionId]);
+        var homeOk = teamIds[m.homeId] || (m.phase === 'mata-mata' && m.homeSlot);
+        var awayOk = teamIds[m.awayId] || (m.phase === 'mata-mata' && m.awaySlot);
+        return homeOk && awayOk && (!m.competitionId || compIds[m.competitionId]);
       });
       var matchIds = {}; base.matches.forEach(function (m) { matchIds[m.id] = true; });
       base.events = base.events.filter(function (e) { return matchIds[e.matchId] && teamIds[e.teamId]; });
     }
+    if (window.MLTournament) base.matches = window.MLTournament.resolveMatches(base.matches, base.events);
     return base;
   }
+  /* Classificados/vencedores do mata-mata: recalcula a cada render para o
+     placeholder (1º A, Vencedor QF1) virar equipe assim que a fase fecha. */
+  function resolveTournament() {
+    if (window.MLTournament) state.matches = window.MLTournament.resolveMatches(state.matches, state.events);
+  }
+  function matchSideTeam(m, side) { return byId(state.teams, side === 'home' ? m.homeId : m.awayId); }
+  function matchSideName(m, side) {
+    var team = matchSideTeam(m, side);
+    if (team) return team.name;
+    var slot = side === 'home' ? m.homeSlot : m.awaySlot;
+    return slot && slot.label ? slot.label : 'A definir';
+  }
+  function matchReady(m) { return !!(m && matchSideTeam(m, 'home') && matchSideTeam(m, 'away')); }
   /* Contas locais (fallback demo): espelho no localStorage para o login
      funcionar no GitHub Pages mesmo se o save remoto falhar. Sem senha em
      texto puro — só o hash de shared/auth.js. */
@@ -306,9 +368,21 @@
       var c={};Object.keys(t).forEach(function(k){c[k]=t[k]});c.logo=teamLogo(t);return c;
     })) : '';
   }
+  /* Escudo clicável: abre a escalação daquela equipe já filtrada pela
+     categoria dela (pedido do Aimoré — clicar no escudo não fazia nada). */
+  function crestButtonHTML(team, cls) {
+    return '<button type="button" class="crest-btn' + (ui.publicTeamId === team.id && ui.publicTab === 'escalacao' ? ' active' : '') +
+      '" data-action="public-team-lineup" data-id="' + esc(team.id) + '" data-category="' + esc(team.category || '') +
+      '" title="Ver escalação — ' + esc(team.name) + (team.category ? ' (' + esc(team.category) + ')' : '') +
+      '" aria-label="Ver escalação de ' + esc(team.name) + (team.category ? ', categoria ' + esc(team.category) : '') + '">' +
+      crestHTML(team, cls || '') + '</button>';
+  }
   function heroCrestsHTML(compId) {
-    var teams=compTeams(compId).slice(0,9); if(!teams.length)return'';
-    return '<div class="hero-crests" aria-label="Equipes participantes">'+teams.map(function(t){return crestHTML(t,'')}).join('')+'</div>';
+    var teams = ui.publicCategory ? compTeams(compId, ui.publicCategory) : compTeams(compId).slice(0, 12);
+    if (!teams.length) return '';
+    return '<p class="hero-crests-hint">Toque num escudo para ver a escalação da equipe 👇</p>' +
+      '<div class="hero-crests" aria-label="Equipes participantes — toque para ver a escalação">' +
+      teams.map(function (t) { return crestButtonHTML(t, ''); }).join('') + '</div>';
   }
   function playerName(id) { var p = byId(state.players, id); return p ? (p.nickname || p.name) : 'Atleta'; }
   function matchElapsedMin(m) {
@@ -335,6 +409,7 @@
     });
     state.matches.forEach(function (m) {
       if (m.competitionId !== compId) return;
+      if (m.phase === 'mata-mata') return;
       if (category && m.category && m.category !== category) return;
       if (m.status !== 'encerrado' && m.status !== 'ao-vivo') return;
       var home = rows[m.homeId], away = rows[m.awayId];
@@ -471,10 +546,10 @@
         '<div class="match-top"><span>🗓️ ' + esc(matchWhen(m)) + '</span><span>⏱️ ' + esc(m.durationMin || 40) + ' min</span>' +
           (m.status === 'ao-vivo' ? '<span class="match-clock" data-clock data-started="' + esc(m.startedAt || '') + '">' + matchClock(m) + '</span>' : '') +
           statusBadge(m.status) + (m.category ? '<span class="badge">' + esc(m.category) + '</span>' : '') +
-          (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '') + '</div>' +
-        '<div class="team-side">' + crestHTML(homeTeam, 'crest-lg') + '<div class="team-name">' + esc(teamName(m.homeId)) + '</div></div>' +
+          (m.stageLabel ? '<span class="badge">' + esc(m.stageLabel) + '</span>' : (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '')) + '</div>' +
+        '<div class="team-side">' + (homeTeam ? crestButtonHTML(homeTeam, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<div class="team-name">' + esc(matchSideName(m, 'home')) + '</div></div>' +
         '<div class="score">' + (played ? (Number(m.homeScore) || 0) + ' × ' + (Number(m.awayScore) || 0) : '×') + '</div>' +
-        '<div class="team-side away">' + crestHTML(awayTeam, 'crest-lg') + '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div></div>' +
+        '<div class="team-side away">' + (awayTeam ? crestButtonHTML(awayTeam, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<div class="team-name away">' + esc(matchSideName(m, 'away')) + '</div></div>' +
         '<div class="meta">' + (m.venue ? '<span>📍 ' + esc(m.venue) + '</span>' : '') +
           (m.starPlayerId ? '<span>⭐ Craque: ' + esc(playerName(m.starPlayerId)) + '</span>' : '') + '</div>' +
         (evs.length ? '<ul class="events-list">' + evs.map(function (e) { return '<li>' + eventLabel(e) + '</li>'; }).join('') + '</ul>' : '') +
@@ -734,10 +809,11 @@
     return '<article class="match game-match'+(m.status==='ao-vivo'?' is-live':'')+'">'+
     '<div class="match-top"><span>🗓️ '+esc(matchWhen(m))+'</span><span>⏱️ '+esc(m.durationMin||40)+' min</span>'+
     (m.status==='ao-vivo'?'<span class="match-clock" data-clock data-started="'+esc(m.startedAt||'')+'">'+matchClock(m)+'</span>':'')+
-    statusBadge(m.status)+(m.category?'<span class="badge">'+esc(m.category)+'</span>':'')+'</div>'+
-    '<div class="team-side">'+crestHTML(t.home,'crest-lg')+'<div class="team-name">'+esc(t.home?t.home.name:'Equipe')+'</div></div>'+
+    statusBadge(m.status)+(m.category?'<span class="badge">'+esc(m.category)+'</span>':'')+
+    (m.stageLabel?'<span class="badge">'+esc(m.stageLabel)+'</span>':'')+'</div>'+
+    '<div class="team-side">'+(t.home?crestButtonHTML(t.home,'crest-lg'):'<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>')+'<div class="team-name">'+esc(matchSideName(m,'home'))+'</div></div>'+
     '<div class="score">'+(played?(Number(m.homeScore)||0)+' × '+(Number(m.awayScore)||0):'×')+'</div>'+
-    '<div class="team-side away">'+crestHTML(t.away,'crest-lg')+'<div class="team-name away">'+esc(t.away?t.away.name:'Equipe')+'</div></div>'+
+    '<div class="team-side away">'+(t.away?crestButtonHTML(t.away,'crest-lg'):'<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>')+'<div class="team-name away">'+esc(matchSideName(m,'away'))+'</div></div>'+
     '<div class="meta">'+(comp?'<span>'+esc(comp.name)+'</span>':'')+(m.venue?'<span>📍 '+esc(m.venue)+'</span>':'')+
     (m.starPlayerId?'<span>⭐ Craque: '+esc(playerName(m.starPlayerId))+'</span>':'')+'</div></article>';
   }
@@ -749,26 +825,157 @@
     if(next.length)html+='<section class="card next-games"><h2 style="margin-top:0">📅 Próximos jogos</h2>'+next.map(function(m){return publicMatchCard(m,byId(state.competitions,m.competitionId))}).join('')+'</section>';
     return html;
   }
+
+  /* ================= Organograma: grupos + mata-mata =================
+     Campo da competição (visitante e organizador): grupos com tabela e
+     jogos, depois a chave do mata-mata mostrando quem disputa contra quem
+     (placeholder 1º A / Vencedor QF1 até classificar). */
+  function bracketMatchHTML(m, opts) {
+    opts = opts || {};
+    var played = m.status === 'ao-vivo' || m.status === 'encerrado';
+    var winner = window.MLTournament ? window.MLTournament.winnerOf(m) : '';
+    function side(sideName) {
+      var team = matchSideTeam(m, sideName);
+      var slot = sideName === 'home' ? m.homeSlot : m.awaySlot;
+      var inner = (team ? crestHTML(team, 'crest-sm') : '<span class="slot-crest" aria-hidden="true">?</span>') +
+        '<span class="bracket-team-name">' + esc(matchSideName(m, sideName)) +
+        (team && slot ? '<small>' + esc(slot.label) + '</small>' : '') +
+        (team && team.simulated ? '<small>simulação</small>' : '') + '</span>' +
+        '<strong class="bracket-score">' + (played ? (Number(sideName === 'home' ? m.homeScore : m.awayScore) || 0) : '–') + '</strong>';
+      var cls = 'bracket-side' + (winner && team && winner === team.id ? ' is-winner' : '') + (!team ? ' is-placeholder' : '');
+      if (team && opts.clickable !== false) {
+        return '<button type="button" class="' + cls + '" data-action="public-team-lineup" data-id="' + esc(team.id) +
+          '" data-category="' + esc(team.category || m.category || '') + '" title="Ver escalação — ' + esc(team.name) + '">' + inner + '</button>';
+      }
+      return '<div class="' + cls + '">' + inner + '</div>';
+    }
+    return '<article class="bracket-match' + (m.status === 'ao-vivo' ? ' is-live' : '') + '">' +
+      '<div class="bracket-match-head"><span>' + esc(m.bracketKey || m.stageLabel || '') + '</span>' +
+      statusBadge(m.status) + '</div>' + side('home') + side('away') +
+      '<p class="muted small bracket-when">🗓️ ' + esc(matchWhen(m)) + ' · ⏱️ ' + esc(m.durationMin || 40) + ' min' +
+      (m.venue ? '<br>📍 ' + esc(m.venue) : '') +
+      (m.starPlayerId ? '<br>⭐ Craque: ' + esc(playerName(m.starPlayerId)) : '') + '</p></article>';
+  }
+  function groupStandingsHTML(comp, category, group, qualifiers, opts) {
+    opts = opts || {};
+    var ids = window.MLTournament ? window.MLTournament.groupTeamIds(state.matches, category, group) : [];
+    var rows = standings(comp.id, category).filter(function (r) { return ids.indexOf(r.team.id) >= 0; });
+    var complete = window.MLTournament && window.MLTournament.groupComplete(
+      state.matches.filter(function (m) { return m.competitionId === comp.id; }), category, group);
+    if (!rows.length) return '<div class="empty">Sem equipes neste grupo.</div>';
+    return '<div class="table-wrap"><table class="group-table"><thead><tr><th>#</th><th class="team">Equipe</th>' +
+      '<th>Pts</th><th>J</th><th>V</th><th>SG</th></tr></thead><tbody>' +
+      rows.map(function (r, i) {
+        var qualified = i < qualifiers;
+        return '<tr' + (qualified ? ' class="qualified"' : '') + '><td><span class="pos">' + (i + 1) + '</span></td>' +
+          '<td class="team">' + (opts.clickable === false
+            ? crestHTML(r.team) + esc(r.team.name)
+            : '<button type="button" class="team-link" data-action="public-team-lineup" data-id="' + esc(r.team.id) +
+              '" data-category="' + esc(r.team.category || category) + '">' + crestHTML(r.team) + esc(r.team.name) + '</button>') +
+          (r.team.simulated ? ' <span class="badge">simulação</span>' : '') +
+          (qualified ? ' <span class="badge ' + (complete ? 'ok' : 'warn') + '">' +
+            (complete ? '✅ classificado' : 'classificando…') + '</span>' : '') +
+          (r.live ? ' <span class="badge live">• ao vivo</span>' : '') + '</td>' +
+          '<td><strong>' + r.pts + '</strong></td><td>' + r.played + '</td><td>' + r.wins + '</td>' +
+          '<td>' + (r.gf - r.ga) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function organogramHTML(comp, category, opts) {
+    opts = opts || {};
+    var cats = compCategories(comp);
+    var cat = category || cats[0] || '';
+    var matches = state.matches.filter(function (m) {
+      return m.competitionId === comp.id && (m.category || '') === cat;
+    });
+    var groupMatches = matches.filter(function (m) { return m.phase === 'grupos'; });
+    var knockout = matches.filter(function (m) { return m.phase === 'mata-mata'; });
+    var qualifiers = Number(comp.qualifiersPerGroup) || 2;
+    var html = '<section class="organogram"><div class="card organogram-head"><h2 style="margin-top:0">🗂️ Organograma' +
+      (cat ? ' — ' + esc(cat) : '') + '</h2>' +
+      '<p class="muted small" style="margin:0">Fase de grupos (tabela e jogos de cada grupo) e depois o mata-mata: ' +
+      'quem disputa contra quem nas quartas, semifinais e final. Os ' + qualifiers +
+      ' primeiros de cada grupo classificam; enquanto o grupo não termina, a chave mostra <strong>1º A</strong>, <strong>2º B</strong>…</p>' +
+      (comp.simulationNote ? '<p class="small"><span class="badge warn">Simulação</span> ' + esc(comp.simulationNote) + '</p>' : '') +
+      '</div>';
+    if (!groupMatches.length && !knockout.length) {
+      return html + '<div class="card empty">Esta categoria ainda não tem grupos + mata-mata gerados.' +
+        (opts.organizer ? ' Gere em <strong>Jogos → Gerar grupos + mata-mata</strong>.' : '') + '</div></section>';
+    }
+    var groups = [];
+    groupMatches.forEach(function (m) { if (m.group && groups.indexOf(m.group) < 0) groups.push(m.group); });
+    groups.sort();
+    html += '<h2>🏟️ Fase de grupos</h2><div class="groups-grid">' + groups.map(function (group) {
+      var games = groupMatches.filter(function (m) { return m.group === group; })
+        .sort(function (a, b) { return (Number(a.round) || 0) - (Number(b.round) || 0) || String(a.date || '').localeCompare(String(b.date || '')); });
+      return '<article class="card group-card"><h3 style="margin-top:0">Grupo ' + esc(group) + '</h3>' +
+        groupStandingsHTML(comp, cat, group, qualifiers, opts) +
+        '<h4>⚽ Jogos do Grupo ' + esc(group) + '</h4>' +
+        games.map(function (m) { return bracketMatchHTML(m, opts); }).join('') + '</article>';
+    }).join('') + '</div>';
+    if (knockout.length) {
+      var rounds = [];
+      knockout.forEach(function (m) { if (rounds.indexOf(m.round) < 0) rounds.push(m.round); });
+      rounds.sort(function (a, b) { return a - b; });
+      var finalMatch = knockout.filter(function (m) { return m.bracketKey === 'F'; })[0];
+      var championId = finalMatch && window.MLTournament ? window.MLTournament.winnerOf(finalMatch) : '';
+      var champion = championId ? byId(state.teams, championId) : null;
+      html += '<h2>🏆 Mata-mata — quem disputa contra quem</h2>' +
+        (champion ? '<div class="alert ok champion-line">🏆 <strong>Campeão ' + esc(cat) + ':</strong> ' +
+          crestHTML(champion) + '<strong>' + esc(champion.name) + '</strong></div>' : '') +
+        '<div class="bracket">' + rounds.map(function (round) {
+          var list = knockout.filter(function (m) { return m.round === round; });
+          var title = String(list[0].stageLabel || 'Mata-mata').split(' · ')[0];
+          return '<section class="bracket-round"><h3>' + esc(title) + '</h3>' +
+            list.map(function (m) { return bracketMatchHTML(m, opts); }).join('') + '</section>';
+        }).join('<div class="bracket-arrow" aria-hidden="true">➜</div>') + '</div>';
+    }
+    return html + '</section>';
+  }
+
   function publicTeamsHTML(comp){
     var teams=compTeams(comp.id,ui.publicCategory);
     if(!teams.length)return '<div class="empty">Nenhuma equipe nesta categoria ainda.</div>';
     return '<div class="grid">'+teams.map(function(t){
       var players=state.players.filter(function(pl){return pl.teamId===t.id});
       var fav=isFavorite('teams',t.id);
-      return '<article class="card team-public-card">'+crestHTML(t,'crest-lg')+'<h3>'+esc(t.name)+'</h3><p class="muted small">'+esc(t.category||'')+' · '+players.length+' atleta(s)</p>'+
+      return '<article class="card team-public-card">'+crestButtonHTML(t,'crest-lg')+'<h3>'+esc(t.name)+(t.simulated?' <span class="badge">simulação</span>':'')+'</h3><p class="muted small">'+esc(t.category||'')+' · '+players.length+' atleta(s)</p>'+
       '<div class="btn-row"><button type="button" class="btn primary small-btn" data-action="public-team-lineup" data-id="'+esc(t.id)+'">🏟️ Ver escalação</button>'+
       '<button type="button" class="btn small-btn" data-action="favorite-team" data-id="'+esc(t.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir equipe')+'</button></div></article>';
     }).join('')+'</div>';
   }
   function publicLineupHTML(comp){
+    /* Escalação sempre de UMA equipe numa categoria: sem categoria escolhida,
+       mostra o seletor por categoria (não despeja todos os times). */
+    var cats=compCategories(comp);
+    if(!ui.publicCategory){
+      return '<div class="card"><h2 style="margin-top:0">🏟️ Escalação por equipe e categoria</h2>'+
+        '<p class="muted small">Escolha a categoria e toque no escudo da equipe para ver só a escalação dela.</p>'+
+        cats.map(function(cat){
+          var list=compTeams(comp.id,cat);
+          return '<h3>'+esc(cat)+'</h3><div class="lineup-picker">'+list.map(function(t){
+            return '<button type="button" class="lineup-pick" data-action="public-team-lineup" data-id="'+esc(t.id)+
+              '" data-category="'+esc(cat)+'">'+crestHTML(t,'crest-lg')+'<strong>'+esc(t.name)+'</strong>'+
+              '<span class="muted small">'+esc(cat)+(t.simulated?' · simulação':'')+'</span></button>';
+          }).join('')+'</div>';
+        }).join('')+'</div>';
+    }
     var teams=compTeams(comp.id,ui.publicCategory);
     var team=byId(teams,ui.publicTeamId)||teams[0];
-    if(!team)return '<div class="empty">Nenhuma equipe para escalar ainda.</div>';
+    if(!team)return '<div class="empty">Nenhuma equipe nesta categoria para escalar ainda.</div>';
     ui.publicTeamId=team.id;
-    var players=state.players.filter(function(pl){return pl.teamId===team.id});
-    return '<div class="chips">'+teams.map(function(t){return '<button type="button" class="chip'+(t.id===team.id?' active':'')+'" data-action="public-team-lineup" data-id="'+esc(t.id)+'">'+esc(t.name)+'</button>'}).join('')+'</div>'+
+    var players=state.players.filter(function(pl){return pl.teamId===team.id&&(!pl.category||pl.category===team.category)});
+    return '<div class="lineup-picker" role="group" aria-label="Equipes da categoria '+esc(ui.publicCategory)+'">'+
+      teams.map(function(t){
+        return '<button type="button" class="lineup-pick'+(t.id===team.id?' active':'')+'" data-action="public-team-lineup" data-id="'+esc(t.id)+
+          '" data-category="'+esc(t.category||ui.publicCategory)+'" aria-current="'+(t.id===team.id)+'">'+
+          crestHTML(t,'')+'<strong>'+esc(t.name)+'</strong><span class="muted small">'+esc(t.category||'')+'</span></button>';
+      }).join('')+'</div>'+
+      '<div class="card lineup-head"><h2 style="margin:0">'+crestHTML(team,'crest-lg')+' '+esc(team.name)+
+      ' <span class="badge">'+esc(team.category||ui.publicCategory)+'</span>'+
+      (team.simulated?' <span class="badge">simulação</span>':'')+'</h2>'+
+      '<p class="muted small" style="margin:6px 0 0">Escalação só desta equipe nesta categoria.</p></div>'+
       courtHTML(team,players)+
-      '<div class="card lineup-list"><h2 style="margin-top:0">👥 Elenco — '+esc(team.name)+'</h2>'+
+      '<div class="card lineup-list"><h2 style="margin-top:0">👥 Elenco — '+esc(team.name)+' ('+esc(team.category||ui.publicCategory)+')</h2>'+
       (players.length?players.slice().sort(function(a,b){return(Number(a.number)||999)-(Number(b.number)||999)}).map(function(pl){
         return '<div class="lineup-row"><span class="shirt-num">'+esc(pl.number||'•')+'</span><strong>'+esc(pl.nickname||pl.name)+'</strong><span class="muted small">'+esc(pl.position||'Atleta')+(pl.category?' · '+esc(pl.category):'')+'</span></div>';
       }).join(''):'<div class="empty">Elenco ainda não preenchido.</div>')+'</div>';
@@ -779,8 +986,8 @@
       '<div class="btn-row" style="margin:0"><button type="button" class="btn small-btn" data-action="favorite-comp" data-id="'+esc(comp.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir competição')+'</button>'+
       '<button type="button" class="btn small-btn" data-action="share-comp" data-id="'+esc(comp.id)+'">🔗 Compartilhar</button></div></div>';
     html+=compHeaderHTML(comp,menuGridHTML(
-      [['tabela','📊','Tabela'],['jogos','⚽','Jogos'],['artilharia','👟','Artilharia'],
-       ['equipes','👕','Equipes'],['escalacao','🏟️','Escalação']],
+      [['tabela','📊','Tabela'],['jogos','⚽','Jogos'],['organograma','🗂️','Organograma'],
+       ['artilharia','👟','Artilharia'],['equipes','👕','Equipes'],['escalacao','🏟️','Escalação']],
       ui.publicTab,'public-tab','Menu da competição'));
     html+=liveAndNextHTMLFor(comp);
     html+=categoryChips(comp,ui.publicCategory,'public-category');
@@ -788,6 +995,7 @@
     else if(ui.publicTab==='artilharia')html+='<div class="card">'+scorersHTML(comp.id,ui.publicCategory)+'</div>';
     else if(ui.publicTab==='equipes')html+=publicTeamsHTML(comp);
     else if(ui.publicTab==='escalacao')html+=publicLineupHTML(comp);
+    else if(ui.publicTab==='organograma')html+=organogramHTML(comp,ui.publicCategory||compCategories(comp)[0]||'');
     else html+='<div class="card">'+standingsHTML(comp.id,ui.publicCategory)+'</div>';
     html+=highlightsHTML(comp.id,ui.publicCategory);
     return html+'</section>';
@@ -860,8 +1068,8 @@
     var comp = byId(comps, ui.orgCompId) || comps[0] || null;
     if (comp) ui.orgCompId = comp.id;
     var tabs = [['competicoes', '🏆', 'Competições'], ['equipes', '👕', 'Equipes'], ['escolas', '🏫', 'Escolas'],
-      ['jogos', '⚽', 'Jogos'], ['atletas', '🧑', 'Atletas'], ['documentos', '🪪', 'Documentos'],
-      ['carteirinhas', '🎫', 'Carteirinhas']];
+      ['jogos', '⚽', 'Jogos'], ['organograma', '🗂️', 'Organograma'], ['atletas', '🧑', 'Atletas'],
+      ['documentos', '🪪', 'Documentos'], ['carteirinhas', '🎫', 'Carteirinhas']];
     var html = '<div class="hero"><h1>Olá, ' + esc(client.name) + ' 👋</h1>' +
       '<p>' + [client.responsible ? 'Responsável: ' + client.responsible : '', client.contact]
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
@@ -887,6 +1095,11 @@
     else if (ui.orgTab === 'equipes') html += orgTeamsHTML(client, comp);
     else if (ui.orgTab === 'escolas') html += orgSchoolsHTML(client);
     else if (ui.orgTab === 'jogos') html += orgMatchesHTML(client, comp);
+    else if (ui.orgTab === 'organograma') {
+      if (!ui.orgCategory) ui.orgCategory = compCategories(comp)[0] || '';
+      html += categoryChips(comp, ui.orgCategory, 'org-category');
+      html += organogramHTML(comp, ui.orgCategory, { organizer: true, clickable: false });
+    }
     else if (ui.orgTab === 'atletas') html += orgPlayersHTML(client, comp);
     else if (ui.orgTab === 'documentos') html += orgDocumentsHTML(client, comp);
     else if (ui.orgTab === 'carteirinhas') html += orgCardsHTML(client, comp);
@@ -911,6 +1124,10 @@
           return '<option' + (c.format === f ? ' selected' : '') + '>' + f + '</option>';
         }).join('') + '</select></div>' +
       '<div class="field"><label>Vagas (equipes)</label><input name="slots" type="number" min="0" value="' + esc(c.slots || '') + '"></div>' +
+      '<div class="field"><label>Grupos (formato grupos + mata-mata)</label><input name="groupCount" type="number" min="2" max="8" value="' + esc(c.groupCount || 4) + '"></div>' +
+      '<div class="field"><label>Classificados por grupo</label><select name="qualifiersPerGroup">' +
+        [1, 2, 4].map(function (q) { return '<option value="' + q + '"' + (Number(c.qualifiersPerGroup || 2) === q ? ' selected' : '') + '>' + q + ' por grupo</option>'; }).join('') +
+      '</select></div>' +
       '<div class="field"><label>Status</label><select name="status">' +
         [['inscricoes', 'Inscrições abertas'], ['em-andamento', 'Em andamento'], ['encerrada', 'Encerrada']].map(function (s) {
           return '<option value="' + s[0] + '"' + (c.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
@@ -1115,6 +1332,23 @@
       '<div class="field"><label>Duração do jogo (min)</label><input name="durationMin" type="number" min="1" max="200" value="40"></div>' +
       '</div><button class="btn primary" type="submit">Gerar jogos</button></form></div>';
 
+    /* Grupos + mata-mata (gerador reutilizável shared/tournament.js) */
+    html += '<div class="card"><h2 style="margin-top:0">🗂️ Gerar grupos + mata-mata</h2>' +
+      '<p class="muted small">Divide as equipes ativas da categoria nos grupos, gera os jogos entre elas e a chave ' +
+      'do mata-mata (quartas, semifinais e final) com placeholder <strong>1º A</strong>, <strong>2º B</strong>… ' +
+      'O classificado entra sozinho quando o grupo termina. Gerar de novo substitui os jogos da categoria.</p>' +
+      '<form data-form="generate-groups-knockout"><div class="form-grid">' +
+      '<div class="field"><label>Categoria</label><select name="category">' +
+        (cats.length ? cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('')
+                     : '<option value="">Todas as equipes</option>') + '</select></div>' +
+      '<div class="field"><label>Número de grupos</label><input name="groupCount" type="number" min="2" max="8" value="' + esc(comp.groupCount || 4) + '"></div>' +
+      '<div class="field"><label>Classificados por grupo</label><select name="qualifiersPerGroup">' +
+        [1, 2, 4].map(function (q) { return '<option value="' + q + '"' + (Number(comp.qualifiersPerGroup || 2) === q ? ' selected' : '') + '>' + q + ' por grupo</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Data do primeiro jogo</label><input name="startDate" type="date" value="' + esc(String(comp.startDate || '').slice(0, 10)) + '"></div>' +
+      '<div class="field"><label>Local padrão</label><input name="venue" type="text" value="' + esc(comp.venue || '') + '"></div>' +
+      '<div class="field"><label>Duração do jogo (min)</label><input name="durationMin" type="number" min="1" max="200" value="40"></div>' +
+      '</div><button class="btn primary" type="submit">Gerar grupos + mata-mata</button></form></div>';
+
     /* Jogo manual */
     html += '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar jogo' : '➕ Jogo manual') + '</h2>' +
       (teams.length < 2 ? '<div class="empty">Cadastre pelo menos 2 equipes para criar jogos.</div>'
@@ -1142,8 +1376,9 @@
         matches.slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); })
           .map(function (x) {
             return '<option value="' + esc(x.id) + '"' + (live && x.id === live.id ? ' selected' : '') + '>' +
-              esc(teamName(x.homeId)) + ' × ' + esc(teamName(x.awayId)) +
-              (x.category ? ' · ' + esc(x.category) : '') + ' · ' + esc(x.status) + '</option>';
+              esc(matchSideName(x, 'home')) + ' × ' + esc(matchSideName(x, 'away')) +
+              (x.category ? ' · ' + esc(x.category) : '') +
+              (x.stageLabel ? ' · ' + esc(x.stageLabel) : '') + ' · ' + esc(x.status) + '</option>';
           }).join('') + '</select></div>';
       if (live) {
         var evs = state.events.filter(function (e) { return e.matchId === live.id; })
@@ -1151,13 +1386,16 @@
         var homeTeam = byId(state.teams, live.homeId), awayTeam = byId(state.teams, live.awayId);
         var quickTypes = [['gol', '⚽ Gol'], ['amarelo', '🟨 Amarelo'], ['vermelho', '🟥 Vermelho'], ['falta', '✋ Falta'], ['craque', '⭐ Craque']];
         html += '<div class="match-console">' +
+          (!matchReady(live) ? '<div class="alert">⏳ <strong>Aguardando classificados:</strong> ' +
+            esc(matchSideName(live, 'home')) + ' × ' + esc(matchSideName(live, 'away')) +
+            ' — as equipes entram sozinhas quando a fase anterior terminar.</div>' : '') +
           '<div class="match-top"><span>🗓️ ' + esc(matchWhen(live)) + '</span>' +
           '<span>⏱️ Duração ' + esc(live.durationMin || 40) + ' min</span>' +
           '<span class="match-clock" data-clock data-started="' + esc(live.startedAt || '') + '">' + matchClock(live) + '</span>' +
           statusBadge(live.status) + (live.category ? '<span class="badge">' + esc(live.category) + '</span>' : '') +
           (live.round ? '<span>Rodada ' + esc(live.round) + '</span>' : '') + '</div>' +
           '<div class="match-versus">' +
-            '<div class="versus-team">' + crestHTML(homeTeam, 'crest-lg') + '<strong>' + esc(teamName(live.homeId)) + '</strong></div>' +
+            '<div class="versus-team">' + (homeTeam ? crestHTML(homeTeam, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<strong>' + esc(matchSideName(live, 'home')) + '</strong></div>' +
             '<div class="versus-score"><div class="score">' + (Number(live.homeScore) || 0) + ' × ' + (Number(live.awayScore) || 0) + '</div>' +
             '<div class="score-adjust">' +
               '<button type="button" data-action="score" data-side="home" data-delta="-1" aria-label="Menos um gol do mandante">−</button>' +
@@ -1166,7 +1404,7 @@
               '<button type="button" data-action="score" data-side="away" data-delta="1" aria-label="Mais um gol do visitante">+</button>' +
               '<button type="button" data-action="score" data-side="away" data-delta="-1" aria-label="Menos um gol do visitante">−</button>' +
             '</div></div>' +
-            '<div class="versus-team">' + crestHTML(awayTeam, 'crest-lg') + '<strong>' + esc(teamName(live.awayId)) + '</strong></div>' +
+            '<div class="versus-team">' + (awayTeam ? crestHTML(awayTeam, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<strong>' + esc(matchSideName(live, 'away')) + '</strong></div>' +
           '</div>' +
           (live.venue ? '<p class="muted small match-venue">📍 ' + esc(live.venue) + '</p>' : '') +
           (live.starPlayerId ? '<p class="star-line">⭐ Craque do jogo: <strong>' + esc(playerName(live.starPlayerId)) +
@@ -1202,14 +1440,16 @@
             '<div class="match-top"><span>🗓️ ' + esc(matchWhen(x)) + '</span><span>⏱️ ' + esc(x.durationMin || 40) + ' min</span>' +
             (x.status === 'ao-vivo' ? '<span class="match-clock" data-clock data-started="' + esc(x.startedAt || '') + '">' + matchClock(x) + '</span>' : '') +
             statusBadge(x.status) + (x.category ? '<span class="badge">' + esc(x.category) + '</span>' : '') +
-            (x.round ? '<span>Rodada ' + esc(x.round) + '</span>' : '') + '</div>' +
-            '<div class="team-side">' + crestHTML(ht, 'crest-lg') + '<div class="team-name">' + esc(teamName(x.homeId)) + '</div></div>' +
+            (x.stageLabel ? '<span class="badge">' + esc(x.stageLabel) + '</span>' : (x.round ? '<span>Rodada ' + esc(x.round) + '</span>' : '')) + '</div>' +
+            '<div class="team-side">' + (ht ? crestHTML(ht, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<div class="team-name">' + esc(matchSideName(x, 'home')) + '</div></div>' +
             '<div class="score">' + (Number(x.homeScore) || 0) + ' × ' + (Number(x.awayScore) || 0) + '</div>' +
-            '<div class="team-side away">' + crestHTML(at, 'crest-lg') + '<div class="team-name away">' + esc(teamName(x.awayId)) + '</div></div>' +
+            '<div class="team-side away">' + (at ? crestHTML(at, 'crest-lg') : '<span class="slot-crest slot-crest-lg" aria-hidden="true">?</span>') + '<div class="team-name away">' + esc(matchSideName(x, 'away')) + '</div></div>' +
             '<div class="meta">' + (x.venue ? '<span>📍 ' + esc(x.venue) + '</span>' : '') +
             (x.starPlayerId ? '<span>⭐ Craque: ' + esc(playerName(x.starPlayerId)) + '</span>' : '') + '</div>' +
             '<div class="btn-row match-row-actions">' +
-            '<button type="button" class="btn small-btn" data-action="match-live-open" data-id="' + esc(x.id) + '">Placar</button>' +
+            (matchReady(x)
+              ? '<button type="button" class="btn small-btn" data-action="match-live-open" data-id="' + esc(x.id) + '">Placar</button>'
+              : '<button type="button" class="btn small-btn" disabled title="As equipes entram quando a fase anterior terminar">⏳ Aguardando classificados</button>') +
             '<button type="button" class="btn small-btn" data-action="match-edit" data-id="' + esc(x.id) + '">Editar</button>' +
             '<button type="button" class="btn small-btn danger" data-action="match-delete" data-id="' + esc(x.id) + '">Excluir</button>' +
             '</div></div>';
@@ -1760,7 +2000,12 @@
     switch (action) {
       case 'public-open': ui.publicCompId=id;ui.publicCategory='';ui.publicTab='tabela';ui.publicRoute=true;location.hash=compHash(id);render();window.scrollTo(0,0);break;
       case 'public-back': ui.publicRoute=false;location.hash='#/competicoes';render();window.scrollTo(0,0);break;
-      case 'public-team-lineup': ui.publicTeamId=id;ui.publicTab='escalacao';render();window.scrollTo(0,0);break;
+      case 'public-team-lineup': {
+        var clickedTeam = byId(state.teams, id);
+        ui.publicTeamId = id;
+        ui.publicCategory = el.getAttribute('data-category') || (clickedTeam && clickedTeam.category) || ui.publicCategory;
+        ui.publicTab = 'escalacao'; render(); window.scrollTo(0, 0); break;
+      }
       case 'favorite-comp': toast(toggleFavorite('competitions',id)?'Competição seguida ⭐':'Você deixou de seguir a competição.');render();break;
       case 'favorite-team': toast(toggleFavorite('teams',id)?'Equipe seguida ⭐':'Você deixou de seguir a equipe.');render();break;
       case 'share-comp': {
@@ -1771,9 +2016,22 @@
         else prompt('Copie o link da competição:',shareUrl);
         break;
       }
-      case 'public-category': ui.publicCategory = el.getAttribute('data-category') || ''; render(); break;
-      case 'public-tab': ui.publicTab = el.getAttribute('data-tab'); render(); break;
-      case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
+      case 'public-category': ui.publicCategory = el.getAttribute('data-category') || '';
+        var selTeam = byId(state.teams, ui.publicTeamId);
+        if (selTeam && ui.publicCategory && selTeam.category !== ui.publicCategory) ui.publicTeamId = '';
+        render(); break;
+      case 'public-tab': ui.publicTab = el.getAttribute('data-tab');
+        if (ui.publicTab === 'organograma' && !ui.publicCategory) {
+          var compTab = byId(state.competitions, ui.publicCompId);
+          ui.publicCategory = compTab ? (compCategories(compTab)[0] || '') : '';
+        }
+        render(); break;
+      case 'org-tab': ui.orgTab = el.getAttribute('data-tab');
+        if (ui.orgTab === 'organograma' && !ui.orgCategory) {
+          var compOrgTab = byId(state.competitions, ui.orgCompId);
+          ui.orgCategory = compOrgTab ? (compCategories(compOrgTab)[0] || '') : '';
+        }
+        render(); break;
       case 'org-team-category': ui.orgTeamCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
@@ -1925,6 +2183,7 @@
         var live = byId(state.matches, ui.liveMatchId) ||
           state.matches.filter(function (m) { return m.competitionId === ui.orgCompId && m.status === 'ao-vivo'; })[0];
         if (!client || !live || live.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
+        if (!matchReady(live)) { toast('⏳ Aguardando classificados deste jogo do mata-mata.'); return; }
         ui.liveMatchId = live.id;
         var side = el.getAttribute('data-side'), delta = Number(el.getAttribute('data-delta')) || 0;
         mutate(function () {
@@ -1937,6 +2196,7 @@
       case 'match-status': {
         var live2 = byId(state.matches, ui.liveMatchId);
         if (!client || !live2 || live2.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
+        if (!matchReady(live2)) { toast('⏳ Aguardando classificados deste jogo do mata-mata.'); return; }
         var status = el.getAttribute('data-status');
         mutate(function () { live2.status = status; if (status === 'ao-vivo' && !live2.startedAt) live2.startedAt = Date.now(); if (status === 'agendado') live2.startedAt = ''; },
           status === 'ao-vivo' ? 'Jogo ao vivo 🔴' : status === 'encerrado' ? 'Jogo encerrado ✅' : 'Jogo voltou para agendado.');
@@ -1948,6 +2208,7 @@
         var playerQ = byId(state.players, id);
         var teamQ = el.getAttribute('data-team');
         if (!client || !liveQ || liveQ.clientId !== client.id || !playerQ || playerQ.teamId !== teamQ) return;
+        if (!matchReady(liveQ)) { toast('⏳ Aguardando classificados deste jogo do mata-mata.'); return; }
         var typeQ = ui.quickType || 'gol';
         var minuteQ = matchElapsedMin(liveQ);
         mutate(function () {
@@ -2065,6 +2326,8 @@
         comp.seasonYear = data.get('seasonYear') === '' ? '' : Number(data.get('seasonYear'));
         comp.venue = String(data.get('venue') || '').trim();
         comp.format = String(data.get('format') || '');
+        comp.groupCount = Number(data.get('groupCount')) || 4;
+        comp.qualifiersPerGroup = Number(data.get('qualifiersPerGroup')) || 2;
         comp.slots = data.get('slots') === '' ? '' : Number(data.get('slots'));
         comp.status = String(data.get('status') || 'inscricoes');
         comp.public = !!data.get('public');
@@ -2184,6 +2447,54 @@
         }, 'Tabela gerada: ' + rounds.length + ' rodada(s) ✅');
         break;
       }
+      case 'generate-groups-knockout': {
+        if (!client) return;
+        var compG = byId(state.competitions, ui.orgCompId);
+        if (!compG || compG.clientId !== client.id) return;
+        if (!window.MLTournament) { toast('Gerador de grupos indisponível.'); return; }
+        var catG = String(data.get('category') || '');
+        var teamsG = compTeams(compG.id, catG).filter(teamActive);
+        var builtG;
+        try {
+          builtG = window.MLTournament.build({
+            teamIds: teamsG.map(function (t) { return t.id; }),
+            groupCount: Number(data.get('groupCount')) || 4,
+            qualifiersPerGroup: Number(data.get('qualifiersPerGroup')) || 2
+          });
+        } catch (e) { toast(e.message); return; }
+        var existingG = state.matches.filter(function (m) {
+          return m.competitionId === compG.id && (m.category || '') === catG;
+        });
+        if (existingG.length &&
+            !confirm('Já existem ' + existingG.length + ' jogo(s) nesta categoria. Gerar grupos + mata-mata substitui esses jogos e os lances deles. Continuar?')) return;
+        window.MLTournament.schedule(builtG.matches, {
+          startDate: String(data.get('startDate') || compG.startDate || ''),
+          venue: String(data.get('venue') || '').trim() || compG.venue || '',
+          durationMin: Number(data.get('durationMin')) || 40, firstHour: 9
+        });
+        mutate(function () {
+          var removedG = existingG.map(function (m) { return m.id; });
+          state.matches = state.matches.filter(function (m) { return removedG.indexOf(m.id) < 0; });
+          state.events = state.events.filter(function (e) { return removedG.indexOf(e.matchId) < 0; });
+          builtG.matches.forEach(function (spec) {
+            state.matches.push({
+              id: uid('match'), competitionId: compG.id, clientId: client.id, category: catG,
+              phase: spec.phase, group: spec.group, round: spec.round, bracketKey: spec.bracketKey,
+              stageLabel: spec.stageLabel, homeId: spec.homeId, awayId: spec.awayId,
+              homeSlot: spec.homeSlot, awaySlot: spec.awaySlot,
+              date: spec.date, time: spec.time, venue: spec.venue, durationMin: spec.durationMin,
+              startedAt: '', starPlayerId: '', starTeamId: '',
+              status: 'agendado', homeScore: null, awayScore: null, public: true
+            });
+          });
+          compG.format = 'Grupos + mata-mata';
+          compG.groupCount = builtG.groupCount;
+          compG.qualifiersPerGroup = builtG.qualifiersPerGroup;
+          ui.orgCategory = catG;
+          ui.orgTab = 'organograma';
+        }, 'Grupos + mata-mata gerados: ' + builtG.groups.length + ' grupos, ' + builtG.matches.length + ' jogos 🗂️');
+        break;
+      }
       case 'match-save': {
         if (!client) return;
         var comp4 = byId(state.competitions, ui.orgCompId);
@@ -2205,8 +2516,7 @@
           };
           match.category = String(data.get('category') || '').trim();
           match.round = data.get('round') === '' ? '' : Number(data.get('round'));
-          match.homeId = homeId;
-          match.awayId = awayId;
+          if (match.phase !== 'mata-mata') { match.homeId = homeId; match.awayId = awayId; }
           match.date = String(data.get('date') || '');
           match.venue = String(data.get('venue') || '').trim();
           match.durationMin = Number(data.get('durationMin')) || 40;
@@ -2283,6 +2593,7 @@
 
   /* ================= Render e inicialização ================= */
   function render() {
+    resolveTournament();
     $all('.nav-btn').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-nav') === ui.view);
     });
