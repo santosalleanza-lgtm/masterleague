@@ -2784,8 +2784,8 @@
 
   function applyTheme(theme) {
     if (window.MLThemes) return window.MLThemes.apply(window, theme);
-    document.documentElement.setAttribute('data-theme', theme || 'arcade-2002');
-    return theme || 'arcade-2002';
+    document.documentElement.setAttribute('data-theme', theme || 'azul');
+    return theme || 'azul';
   }
 
   function init() {
@@ -2793,7 +2793,7 @@
       applyTheme(window.MLThemes.readSaved(window));
       window.MLThemes.initPicker(window);
     } else {
-      applyTheme(localStorage.getItem('pc-theme') || 'arcade-2002');
+      applyTheme(localStorage.getItem('pc-theme') || 'azul');
     }
     $all('.nav-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {

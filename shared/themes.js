@@ -1,7 +1,6 @@
-/* MasterLeague — temas videogame completos.
-   Cada tema muda cores, fonte, botões, cards, navegação, tabelas e
-   densidade (shared/themes.css). A escolha fica salva no aparelho e vale
-   para plataforma, gestão e vendas. */
+/* MasterLeague — 3 temas simples e coloridos.
+   Só muda a paleta: fonte, botões e menus são os mesmos em todos.
+   Escolha salva no aparelho, vale para plataforma, gestão e vendas. */
 (function (root, factory) {
   'use strict';
   var api = factory();
@@ -13,47 +12,20 @@
 
   var STORAGE_KEY = 'masterleague-theme';
   var LEGACY_STORAGE_KEY = 'pc-theme';
-  var DEFAULT_THEME = 'arcade-2002';
+  var DEFAULT_THEME = 'azul';
 
   var THEMES = [
-    {
-      id: 'arcade-2002',
-      name: 'Arcade 2002',
-      icon: '🕹️',
-      tagline: 'Menu de jogo clássico',
-      description: 'Botões inclinados, fonte condensada e listas compactas.'
-    },
-    {
-      id: 'neon-arena',
-      name: 'Neon Arena',
-      icon: '🌌',
-      tagline: 'Arena futurista',
-      description: 'Vidro neon, botões arredondados e respiro generoso.'
-    },
-    {
-      id: 'estadio-realista',
-      name: 'Estádio Realista',
-      icon: '🏟️',
-      tagline: 'Dia de jogo',
-      description: 'Claro e limpo, fonte clássica e leitura confortável.'
-    },
-    {
-      id: 'retro-pixel',
-      name: 'Retrô Pixel',
-      icon: '👾',
-      tagline: 'Console antigo',
-      description: 'Quadrado, fonte de terminal e sombra pixelada.'
-    }
+    { id: 'azul', name: 'Azul', icon: '🔵', tagline: 'Escuro', description: 'Azul-marinho com amarelo.' },
+    { id: 'verde', name: 'Verde', icon: '🟢', tagline: 'Claro', description: 'Claro, verde de quadra.' },
+    { id: 'roxo', name: 'Roxo', icon: '🟣', tagline: 'Escuro', description: 'Roxo com verde-menta.' }
   ];
 
-  /* Ambientes antigos (só cor) viram o tema completo mais próximo. */
+  /* Temas/ambientes antigos migram para a cor mais próxima. */
   var LEGACY = {
-    'arena-neon': 'neon-arena',
-    'noite-final': 'arcade-2002',
-    'quadra-classica': 'estadio-realista',
-    'por-do-sol': 'neon-arena',
-    'oceano': 'neon-arena',
-    'rosa-choque': 'neon-arena'
+    'arcade-2002': 'azul', 'neon-arena': 'roxo', 'estadio-realista': 'verde',
+    'retro-pixel': 'verde', 'arena-neon': 'roxo', 'noite-final': 'azul',
+    'quadra-classica': 'verde', 'por-do-sol': 'roxo', 'oceano': 'azul',
+    'rosa-choque': 'roxo'
   };
 
   function normalize(theme) {
@@ -125,13 +97,13 @@
     } catch (e) { /* segue sem animação extra */ }
     if (!reduced && options.animate !== false && previous && previous !== id && doc.body) {
       doc.documentElement.classList.remove('ml-theme-changing');
-      /* Reinicia a animação 3D mesmo em trocas seguidas. */
+      /* Reinicia a transição mesmo em trocas seguidas. */
       void doc.documentElement.offsetWidth;
       doc.documentElement.classList.add('ml-theme-changing');
       win.clearTimeout(apply._timer);
       apply._timer = win.setTimeout(function () {
         doc.documentElement.classList.remove('ml-theme-changing');
-      }, 650);
+      }, 280);
     }
     return id;
   }
