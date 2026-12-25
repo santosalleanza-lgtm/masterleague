@@ -145,7 +145,7 @@
       var hist = pagamentosDoCliente(c.id).slice(0, 5);
       return '' +
       '<article class="cliente' + (c.active ? '' : ' travado') + '">' +
-        '<div class="row-between"><h3>' + esc(c.name) + '</h3>' +
+        '<div class="row-between"><h3>' + (window.MLCrest?MLCrest.html({name:c.name},'crest-sm'):'') + esc(c.name) + '</h3>' +
           '<span class="tag ' + (c.active ? 'ok' : 'lock') + '">' +
             (c.active ? 'LIBERADO' : 'TRAVADO') + '</span></div>' +
         '<p class="muted small">' + esc(c.responsible || '—') +

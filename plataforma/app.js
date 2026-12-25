@@ -199,9 +199,23 @@
   function teamName(id) { var t = byId(state.teams, id); return t ? t.name : 'Equipe removida'; }
   function teamLogo(team) {
     if (!team) return '';
-    if (team.logo) return team.logo;
+    if (team.logo || team.logoUrl) return team.logo || team.logoUrl;
     var school = team.schoolId ? byId(state.schools, team.schoolId) : null;
-    return school && school.logo ? school.logo : '';
+    return school ? (school.logo || school.logoUrl || '') : '';
+  }
+  function crestHTML(team, cls) {
+    if (!team) return '';
+    var copy = {}; Object.keys(team).forEach(function(k){copy[k]=team[k]}); copy.logo = teamLogo(team);
+    return window.MLCrest ? window.MLCrest.html(copy, cls || 'crest-sm') : '';
+  }
+  function crestWallHTML(compId) {
+    return window.MLCrest ? window.MLCrest.watermark(compTeams(compId).map(function(t){
+      var c={};Object.keys(t).forEach(function(k){c[k]=t[k]});c.logo=teamLogo(t);return c;
+    })) : '';
+  }
+  function heroCrestsHTML(compId) {
+    var teams=compTeams(compId).slice(0,9); if(!teams.length)return'';
+    return '<div class="hero-crests" aria-label="Equipes participantes">'+teams.map(function(t){return crestHTML(t,'')}).join('')+'</div>';
   }
   function playerName(id) { var p = byId(state.players, id); return p ? (p.nickname || p.name) : 'Atleta removido'; }
 
@@ -315,10 +329,9 @@
       '<th>GP</th><th>GC</th><th>SG</th><th title="Cartões amarelos">🟨</th><th title="Cartões vermelhos">🟥</th>' +
       '</tr></thead><tbody>';
     rows.forEach(function (r, i) {
-      var logo = teamLogo(r.team);
       html += '<tr' + (i === 0 ? ' class="leader"' : '') + '>' +
         '<td><span class="pos">' + (i + 1) + '</span></td>' +
-        '<td class="team">' + (logo ? '<img class="logo-thumb" src="' + esc(logo) + '" alt="">' : '') +
+        '<td class="team">' + crestHTML(r.team) +
           esc(r.team.name) + (r.live ? ' <span class="badge live">• ao vivo</span>' : '') + '</td>' +
         '<td><strong>' + r.pts + '</strong></td><td>' + r.played + '</td><td>' + r.wins + '</td>' +
         '<td>' + r.draws + '</td><td>' + r.losses + '</td><td>' + r.gf + '</td><td>' + r.ga + '</td>' +
@@ -346,10 +359,11 @@
       var evs = state.events.filter(function (e) { return e.matchId === m.id; })
         .sort(function (a, b) { return (Number(a.minute) || 0) - (Number(b.minute) || 0); });
       var played = m.status === 'ao-vivo' || m.status === 'encerrado';
+      var homeTeam=byId(state.teams,m.homeId),awayTeam=byId(state.teams,m.awayId);
       return '<div class="match">' +
-        '<div class="team-name">' + esc(teamName(m.homeId)) + '</div>' +
+        '<div class="team-side">' + crestHTML(homeTeam) + '<div class="team-name">' + esc(teamName(m.homeId)) + '</div></div>' +
         '<div class="score">' + (played ? (Number(m.homeScore) || 0) + ' × ' + (Number(m.awayScore) || 0) : '×') + '</div>' +
-        '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div>' +
+        '<div class="team-side away">' + crestHTML(awayTeam) + '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div></div>' +
         '<div class="meta">' + statusBadge(m.status) +
           (m.category ? '<span class="badge">' + esc(m.category) + '</span>' : '') +
           (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '') +
@@ -367,7 +381,7 @@
       html += '<tr' + (i === 0 ? ' class="leader"' : '') + '><td><span class="pos">' + (i + 1) + '</span></td>' +
         '<td class="team">' + (i === 0 ? '👟 ' : '') + esc(s.player ? (s.player.nickname || s.player.name) : 'Atleta') +
         (s.player && s.player.number ? ' <span class="muted">nº ' + esc(s.player.number) + '</span>' : '') + '</td>' +
-        '<td class="team">' + esc(teamName(s.teamId)) + '</td><td><strong>' + s.goals + '</strong></td></tr>';
+        '<td class="team">' + crestHTML(byId(state.teams,s.teamId)) + esc(teamName(s.teamId)) + '</td><td><strong>' + s.goals + '</strong></td></tr>';
     });
     return html + '</tbody></table></div>';
   }
@@ -391,18 +405,18 @@
   }
   function compHeaderHTML(comp) {
     var client = byId(state.clients, comp.clientId);
-    return '<div class="hero"><h1>' + esc(comp.name) + '</h1>' +
+    return '<div class="hero">' + crestWallHTML(comp.id) + '<div class="hero-content"><h1>' + esc(comp.name) + '</h1>' +
       '<p>' + [comp.modality, comp.venue ? '📍 ' + comp.venue : '', comp.format,
         comp.slots ? comp.slots + ' vagas' : '', client ? 'Organização: ' + client.name : '']
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
       (compCategories(comp).length ? '<p>Categorias: ' + compCategories(comp).map(esc).join(' · ') + '</p>' : '') +
-      '</div>';
+      heroCrestsHTML(comp.id) + '</div></div>';
   }
 
   /* ================= Tela inicial / identificação ================= */
   function authFormsHTML() {
     return '<div class="grid auth-grid">' +
-      '<div class="card"><h2 style="margin-top:0">🔐 Entrar</h2>' +
+      '<div class="card auth-card"><h2 style="margin-top:0">🔐 Entrar</h2>' +
       '<p class="muted small">Já criou sua conta? Entre com e-mail e senha.</p>' +
       '<form data-form="auth-login">' +
       '<div class="field"><label for="loginEmail">E-mail <span class="req">*</span></label>' +
@@ -410,7 +424,7 @@
       '<div class="field"><label for="loginPassword">Senha <span class="req">*</span></label>' +
       '<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></div>' +
       '<button class="btn primary" type="submit" style="width:100%">Entrar</button></form></div>' +
-      '<div class="card"><h2 style="margin-top:0">✨ Criar conta</h2>' +
+      '<div class="card auth-card"><h2 style="margin-top:0">✨ Criar conta</h2>' +
       '<p class="muted small">Primeiro acesso do organizador: crie seu usuário com o código de ativação entregue após a compra.</p>' +
       '<form data-form="auth-register">' +
       '<div class="field"><label for="regName">Seu nome <span class="req">*</span></label>' +
@@ -427,8 +441,10 @@
   function renderHome() {
     var client = orgClient();
     var lockedClient = byId(state.clients, ui.orgClientId);
-    var html = '<div class="hero"><h1>🏆 MasterLeague</h1>' +
-      '<p>Identifique-se para continuar: organizador entra com e-mail e senha, equipe com o código do elenco e visitante acompanha tabela e resultados.</p></div>';
+    var firstComp=state.competitions[0];
+    var html = '<div class="hero">' + (firstComp?crestWallHTML(firstComp.id):'') + '<div class="hero-content"><h1>🏆 MasterLeague</h1>' +
+      '<p>Identifique-se para continuar: organizador entra com e-mail e senha, equipe com o código do elenco e visitante acompanha tabela e resultados.</p>' +
+      (firstComp?heroCrestsHTML(firstComp.id):'') + '</div></div>';
     if (lockedClient && lockedClient.active === false) {
       html += '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' +
         esc(lockedClient.name) + '</strong> está inativa no momento. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>';
@@ -460,8 +476,8 @@
     var comps = state.competitions.filter(function (c) { return c.public !== false; });
     var comp = byId(comps, ui.publicCompId) || comps[0] || null;
     if (comp) ui.publicCompId = comp.id;
-    var html = '<div class="hero"><h1>🏆 Competições</h1>' +
-      '<p>Acompanhe tabela, jogos ao vivo e artilharia. Toque em uma competição para ver os detalhes.</p></div>';
+    var html = '<div class="hero">' + (comps[0]?crestWallHTML(comps[0].id):'') + '<div class="hero-content"><h1>🏆 Competições</h1>' +
+      '<p>Acompanhe tabela, jogos ao vivo e artilharia. Toque em uma competição para ver os detalhes.</p></div></div>';
     if (!comps.length) {
       return html + '<div class="card empty">Nenhuma competição pública no momento. Volte em breve!</div>';
     }
@@ -471,6 +487,7 @@
         '<h3>' + esc(c.name) + (live ? ' <span class="badge live">● AO VIVO</span>' : '') + '</h3>' +
         '<p class="muted small" style="margin:0">' +
         [c.modality, c.venue, compCategories(c).join(' · ')].filter(Boolean).map(esc).join(' · ') + '</p>' +
+        '<div class="hero-crests">' + compTeams(c.id).slice(0,6).map(function(t){return crestHTML(t,'')}).join('') + '</div>' +
         '<p class="small" style="margin:8px 0 0">' + compTeams(c.id).length + ' equipe(s) · ' +
         state.matches.filter(function (m) { return m.competitionId === c.id; }).length + ' jogo(s)</p></button>';
     }).join('') + '</div>';
@@ -976,10 +993,10 @@
     var logo = teamLogo(team);
     var tabs = [['elenco', '👥 Meu elenco'], ['escalacao', '🏟️ Escalação'], ['tabela', '📊 Tabela'],
       ['artilharia', '👟 Artilharia'], ['outras', '👀 Outras equipes']];
-    var html = '<div class="hero"><h1>' + (logo ? '<img class="logo-thumb" style="width:44px;height:44px" src="' + esc(logo) + '" alt="">' : '') +
+    var html = '<div class="hero">' + (comp?crestWallHTML(comp.id):'') + '<div class="hero-content"><h1>' + crestHTML(team,'crest-lg') + ' ' +
       esc(team.name) + '</h1><p>' + [comp && comp.name, team.category, players.length + ' atleta(s)']
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
-      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div></div>';
+      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div></div></div>';
     if (team.rosterOpen === false) {
       html += '<div class="alert locked">🔒 <strong>Elenco fechado pelo organizador.</strong> Você pode consultar tabela e artilharia, mas não consegue adicionar nem editar atletas agora.</div>';
     }
@@ -1029,7 +1046,7 @@
             var roster = state.players.filter(function (p) { return p.teamId === other.id; })
               .sort(function (a, b) { return (Number(a.number) || 999) - (Number(b.number) || 999); });
             var oLogo = teamLogo(other);
-            return '<h3>' + (oLogo ? '<img class="logo-thumb" src="' + esc(oLogo) + '" alt="">' : '') + esc(other.name) +
+            return '<h3>' + crestHTML(other) + esc(other.name) +
               ' <span class="muted small">(' + roster.length + ' atleta(s))</span></h3>' +
               (roster.length ? roster.map(function (p) {
                   return '<div class="person"><div class="person-info"><strong>' +

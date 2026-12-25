@@ -357,6 +357,7 @@
   .foot-in{display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between}
   footer a{font-weight:700; text-decoration:none; padding:8px 4px; display:inline-block}
 </style>
+<link rel="stylesheet" href="../shared/premium.css" />
 </head>
 <body>
 <!-- Página de vendas estática e autônoma (Avulsa R$ 390, Temporada R$ 190+R$ 149/mês, Liga R$ 490+R$ 299/mês,
@@ -383,7 +384,7 @@
 <main id="topo">
 
   <!-- HERO -->
-  <div class="hero">
+  <div class="hero" id="salesHero"><div id="salesCrestWall"></div>
     <div class="wrap hero-in">
       <div>
         <span class="kicker"><span class="dot"></span> Para organizadores, escolinhas e ligas</span>
@@ -835,5 +836,5 @@
 
 })();
 </script>
-</body>
+<script src="../shared/crest.js"></script><script src="../shared/premium.js"></script><script>(function(){var names=["Caracas","Arecuja","Atlético Baixada","Projeto Porto Novo","AFCA","Scuola Calcio Roma","Alleanza","Seja Livre","AGEC"];var w=document.getElementById("salesCrestWall");if(w&&window.MLCrest)w.innerHTML=MLCrest.watermark(names.map(function(n){return{name:n}}));document.querySelectorAll(".mock .team").forEach(function(el,i){var n=i===0?"Alleanza":"Caracas";el.insertAdjacentHTML("afterbegin",MLCrest.html({name:n},"crest-sm"))});})();</script></body>
 </html>
