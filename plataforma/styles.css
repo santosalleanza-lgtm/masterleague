@@ -452,3 +452,5 @@ button.bracket-side:hover{border-color:var(--accent)}
 .champion-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:17px}
 @media(prefers-reduced-motion:reduce){.crest-btn,.lineup-pick{transition:none}
   .crest-btn:hover,.lineup-pick:hover{transform:none}}
+
+.roster-counter{vertical-align:middle}.roster-help{margin:4px 0 8px;line-height:1.45}

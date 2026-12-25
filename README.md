@@ -17,6 +17,7 @@ Venda pelo direct do Instagram [@mkt.prosp](https://www.instagram.com/mkt.prosp/
 ├── gestao/       Painel do Aimoré: clientes, liberar/travar, pagamentos
 ├── shared/
 │   ├── tournament.js               Gerador grupos + mata-mata (window.MLTournament)
+│   ├── roster.js                   Limite de atletas por equipe (window.MLRoster)
 │   ├── seed.js                     Estado de demonstração (window.PCSeed)
 │   ├── store.js                    Camada de dados (window.PCStore)
 │   └── firebase-config.example.js  Modelo da configuração do Firebase
@@ -290,3 +291,9 @@ npm run check   # node --check em todos os JavaScript do projeto
 - O seed só contém dados fictícios marcados `demo`.
 - Senha da demo (`admin123`) e códigos `ORG-DEMO-2026` / `EQUIPE-DEMO-*` são
   de demonstração: troque/regeneres antes de qualquer uso real.
+
+
+## Limite de atletas e fechar elenco
+
+- Cada competição tem **limite de atletas por equipe** configurável pelo organizador (padrão **15**). A interface mostra o contador `X/15`, avisa quando restam até 2 vagas e bloqueia novo cadastro (equipe ou organizador) ao atingir o limite. Editar atleta já inscrito na mesma equipe continua permitido; reduzir o limite não apaga atletas, só bloqueia novos até regularizar.
+- **Fechar elenco**: a equipe não consegue adicionar nem editar atletas até o organizador reabrir; consulta de tabela, jogos e artilharia continua liberada.

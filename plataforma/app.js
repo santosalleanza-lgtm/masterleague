@@ -184,6 +184,7 @@
     // Capa de exemplo da Liga Prime para estados salvos antes do coverPhoto.
     base.competitions.forEach(function (c) {
       if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
+      if (!(Number(c.maxPlayersPerTeam) >= 1)) c.maxPlayersPerTeam = 15;
     });
     // Taça João Weren: garante escolas/equipes SUB9/SUB11 em estados antigos
     // e a simulação 4 grupos + mata-mata por categoria (equipes de
@@ -341,6 +342,31 @@
   function teamActive(t) { return window.MLEligibility ? window.MLEligibility.teamActive(t) : !!t && t.activeInCompetition !== false; }
   function ageIssue(player, comp) { return window.MLEligibility ? window.MLEligibility.ageIssue(player, comp || byId(state.competitions, player && player.competitionId)) : null; }
   function ageBlocked(player, comp) { return window.MLEligibility ? window.MLEligibility.ageBlocked(player, comp || byId(state.competitions, player && player.competitionId)) : false; }
+  function rosterLimit(comp) { return window.MLRoster ? window.MLRoster.limit(comp) : 15; }
+  function rosterStatus(comp, teamId) {
+    if (window.MLRoster) return window.MLRoster.status(comp, state.players, teamId);
+    var count = state.players.filter(function (p) { return p.teamId === teamId; }).length;
+    return { count: count, limit: 15, remaining: Math.max(0, 15 - count), excess: Math.max(0, count - 15), full: count >= 15, over: count > 15, near: count < 15 && 15 - count <= 2 };
+  }
+  function rosterCounterHTML(comp, teamId, prefix) {
+    var r = rosterStatus(comp, teamId);
+    var cls = r.over || r.full ? 'bad' : r.near ? 'warn' : 'ok';
+    var note = r.over ? ' · ⚠️ ' + r.excess + ' acima do limite'
+      : r.full ? ' · 🚫 limite atingido'
+      : r.near ? ' · ⚠️ restam ' + r.remaining + ' vaga(s)' : '';
+    return '<span class="badge ' + cls + ' roster-counter" title="Limite de atletas por equipe definido pelo organizador">' +
+      esc(prefix || 'Atletas') + ': ' + r.count + '/' + r.limit + note + '</span>';
+  }
+  function rosterLimitAlertHTML(comp, team) {
+    var r = rosterStatus(comp, team.id);
+    if (r.over) return '<div class="alert locked" role="alert">⚠️ <strong>Elenco acima do limite:</strong> ' +
+      r.count + '/' + r.limit + ' atletas (' + r.excess + ' a mais). Ninguém foi removido, mas novos cadastros ficam bloqueados até excluir atleta(s) ou o organizador aumentar o limite.</div>';
+    if (r.full) return '<div class="alert locked" role="alert">🚫 <strong>Limite de atletas atingido:</strong> ' +
+      r.count + '/' + r.limit + '. Para cadastrar outro, exclua um atleta ou peça ao organizador para aumentar o limite da competição.</div>';
+    if (r.near) return '<div class="alert" role="alert">⚠️ <strong>Elenco quase cheio:</strong> ' +
+      r.count + '/' + r.limit + ' atletas. Restam ' + r.remaining + ' vaga(s).</div>';
+    return '';
+  }
   function ageAlertHTML(player, comp, orgActions) {
     var issue = ageIssue(player, comp);
     if (!issue) return '';
@@ -1124,6 +1150,8 @@
           return '<option' + (c.format === f ? ' selected' : '') + '>' + f + '</option>';
         }).join('') + '</select></div>' +
       '<div class="field"><label>Vagas (equipes)</label><input name="slots" type="number" min="0" value="' + esc(c.slots || '') + '"></div>' +
+      '<div class="field"><label>Limite de atletas por equipe</label><input name="maxPlayersPerTeam" type="number" min="1" max="99" step="1" value="' + esc(rosterLimit(c)) + '">' +
+      '<span class="muted small">Padrão: 15. Ao atingir, equipe e organizador não conseguem cadastrar outro atleta nessa equipe.</span></div>' +
       '<div class="field"><label>Grupos (formato grupos + mata-mata)</label><input name="groupCount" type="number" min="2" max="8" value="' + esc(c.groupCount || 4) + '"></div>' +
       '<div class="field"><label>Classificados por grupo</label><select name="qualifiersPerGroup">' +
         [1, 2, 4].map(function (q) { return '<option value="' + q + '"' + (Number(c.qualifiersPerGroup || 2) === q ? ' selected' : '') + '>' + q + ' por grupo</option>'; }).join('') +
@@ -1203,6 +1231,7 @@
         '<span class="muted small">Sem logo, entra o escudo generalizado com as iniciais.</span></div>' +
       '</div><label class="check"><input type="checkbox" name="rosterOpen" value="1"' + (t.rosterOpen !== false ? ' checked' : '') +
       '> Elenco aberto para preenchimento pela equipe</label>' +
+      '<p class="muted small roster-help">🔒 <strong>Fechar o elenco</strong> significa que a equipe não consegue adicionar nem editar atletas até o organizador reabrir. Ela continua podendo consultar tabela, jogos e artilharia.</p>' +
       '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar equipe' : 'Criar equipe e gerar código') + '</button>' +
       (editing ? '<button class="btn ghost" type="button" data-action="team-edit-cancel">Cancelar</button>' : '') +
       '</div></form></div>';
@@ -1223,8 +1252,12 @@
         '<span class="badge">' + esc(team.category || 'Sem categoria') + '</span> ' +
         (team.rosterOpen === false ? '<span class="badge bad">Elenco fechado</span>' : '<span class="badge ok">Elenco aberto</span>') + ' ' +
         (teamActive(team) ? '<span class="badge ok">✅ Ativa na competição</span>' : '<span class="badge bad">⛔ Inativa na competição</span>') + '</h3>' +
-        '<p class="small muted">' + players + ' atleta(s) cadastrado(s)' +
+        '<p class="small muted">' + rosterCounterHTML(comp, team.id) +
         (team.schoolId && byId(state.schools, team.schoolId) ? ' · ' + esc(byId(state.schools, team.schoolId).name) : '') + '</p>' +
+        rosterLimitAlertHTML(comp, team) +
+        '<p class="muted small roster-help">' + (team.rosterOpen === false
+          ? '🔒 Elenco fechado: a equipe não adiciona nem edita atletas até você reabrir.'
+          : 'Fechar o elenco impede a equipe de adicionar ou editar atletas até você reabrir.') + '</p>' +
         '<p class="small" style="margin-bottom:4px">Código do elenco (envie para a equipe):</p>' +
         '<div class="code-box">' + esc(team.accessCode || '—') + '</div>' +
         '<p class="small muted" style="word-break:break-all">Link direto: ' + esc(teamLink(team)) + '</p>' +
@@ -1234,7 +1267,9 @@
         '<button type="button" class="btn small-btn" data-action="team-share-code" data-id="' + esc(team.id) + '">📤 Compartilhar código</button>' +
         '<button type="button" class="btn small-btn' + (teamActive(team) ? ' danger' : ' primary') + '" data-action="team-toggle-active" data-id="' + esc(team.id) + '">' +
           (teamActive(team) ? 'Desativar na competição' : 'Ativar na competição') + '</button>' +
-        '<button type="button" class="btn small-btn" data-action="team-toggle-roster" data-id="' + esc(team.id) + '">' +
+        '<button type="button" class="btn small-btn" data-action="team-toggle-roster" data-id="' + esc(team.id) + '" ' +
+          'title="' + (team.rosterOpen === false ? 'Reabre para a equipe adicionar e editar atletas' : 'A equipe não poderá adicionar nem editar atletas até o organizador reabrir') + '" ' +
+          'aria-label="' + (team.rosterOpen === false ? 'Abrir elenco para a equipe adicionar e editar atletas' : 'Fechar elenco: a equipe não poderá adicionar nem editar atletas até o organizador reabrir') + '">' +
           (team.rosterOpen === false ? 'Abrir elenco' : 'Fechar elenco') + '</button>' +
         '<button type="button" class="btn small-btn" data-action="team-regen" data-id="' + esc(team.id) + '">Novo código</button>' +
         '<button type="button" class="btn small-btn" data-action="team-edit" data-id="' + esc(team.id) + '">Editar</button>' +
@@ -1277,10 +1312,12 @@
     return html;
   }
 
-  function teamOptions(teams, selected) {
+  function teamOptions(teams, selected, comp) {
     return teams.map(function (t) {
+      var r = rosterStatus(comp || byId(state.competitions, t.competitionId), t.id);
       return '<option value="' + esc(t.id) + '"' + (selected === t.id ? ' selected' : '') + '>' +
-        esc(t.name) + (t.category ? ' (' + esc(t.category) + ')' : '') + '</option>';
+        esc(t.name) + (t.category ? ' (' + esc(t.category) + ')' : '') +
+        ' — ' + r.count + '/' + r.limit + ' atletas' + (r.full ? ' · limite atingido' : '') + '</option>';
     }).join('');
   }
   function lineupQuickHTML(team, live) {
@@ -1529,13 +1566,18 @@
     var teams = compTeams(comp.id);
     var players = state.players.filter(function (p) { return p.competitionId === comp.id; });
     var editing = byId(players, ui.editPlayerId);
+    var fullTeams = teams.filter(function (t) { return rosterStatus(comp, t.id).full && (!editing || editing.teamId !== t.id); });
     var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar atleta' : '➕ Adicionar atleta') + '</h2>' +
+      '<p class="muted small">Limite da competição: <strong>' + rosterLimit(comp) + ' atletas por equipe</strong>. ' +
+      'Editar atleta já inscrito continua permitido; novo cadastro em equipe cheia é bloqueado.</p>' +
+      (fullTeams.length ? '<div class="alert locked" role="alert">🚫 Equipe(s) no limite: ' +
+        fullTeams.map(function (t) { var r = rosterStatus(comp, t.id); return esc(t.name) + ' ' + r.count + '/' + r.limit; }).join(' · ') + '</div>' : '') +
       (teams.length ? playerFormHTML({
           form: 'org-player-save', player: editing, categories: compCategories(comp),
           submitLabel: editing ? 'Salvar atleta' : 'Adicionar atleta',
           cancelAction: editing ? 'org-player-cancel' : '',
           teamSelectHTML: '<div class="field"><label>Equipe <span class="req">*</span></label><select name="teamId" required>' +
-            teamOptions(teams, editing && editing.teamId) + '</select></div>'
+            teamOptions(teams, editing && editing.teamId, comp) + '</select></div>'
         })
         : '<div class="empty">Cadastre uma equipe antes de adicionar atletas.</div>') + '</div>';
     html += '<div class="card"><h2 style="margin-top:0">Atletas (' + players.length + ')</h2>' +
@@ -1654,19 +1696,21 @@
       ['artilharia', '👟', 'Artilharia'], ['outras', '👀', 'Outras']];
     var html = '<div class="hero' + (comp && comp.coverPhoto ? ' has-cover' : '') + '"' +
       (comp ? coverStyle(comp) : '') + '>' + (comp?crestWallHTML(comp.id):'') + '<div class="hero-content"><h1>' + crestHTML(team,'crest-lg') + ' ' +
-      esc(team.name) + '</h1><p>' + [comp && comp.name, team.category, players.length + ' atleta(s)']
-        .filter(Boolean).map(esc).join(' · ') + '</p>' +
+      esc(team.name) + '</h1><p>' + [comp && comp.name, team.category]
+        .filter(Boolean).map(esc).join(' · ') + ' ' + rosterCounterHTML(comp, team.id) + '</p>' +
       '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div>' +
       menuGridHTML(tabs, ui.teamTab, 'team-tab', 'Menu da equipe') + '</div></div>';
     if (team.rosterOpen === false) {
-      html += '<div class="alert locked">🔒 <strong>Elenco fechado pelo organizador.</strong> Você pode consultar tabela e artilharia, mas não consegue adicionar nem editar atletas agora.</div>';
+      html += '<div class="alert locked">🔒 <strong>Elenco fechado pelo organizador.</strong> Você não consegue adicionar nem editar atletas até o organizador reabrir. A consulta de tabela, jogos e artilharia continua liberada.</div>';
     }
     if (!comp) return html + '<div class="card empty">A competição desta equipe não foi encontrada.</div>';
 
     if (ui.teamTab === 'elenco') {
       var editing = byId(players, ui.teamEditPlayerId);
-      if (team.rosterOpen !== false) {
+      html += rosterLimitAlertHTML(comp, team);
+      if (team.rosterOpen !== false && (!rosterStatus(comp, team.id).full || editing)) {
         html += '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar atleta' : '➕ Adicionar atleta ao elenco') + '</h2>' +
+          '<p>' + rosterCounterHTML(comp, team.id, 'Meu elenco') + '</p>' +
           '<p class="muted small">Nome, nascimento, RG/CPF e categoria são obrigatórios. Envie a foto 3x4 e a identidade (frente e verso) para liberar a carteirinha.</p>' +
           playerFormHTML({
             form: 'team-player-save', player: editing, categories: compCategories(comp),
@@ -1674,7 +1718,7 @@
             cancelAction: editing ? 'team-player-cancel' : ''
           }) + '</div>';
       }
-      html += '<div class="card"><h2 style="margin-top:0">Meu elenco (' + players.length + ')</h2>' +
+      html += '<div class="card"><h2 style="margin-top:0">Meu elenco (' + players.length + '/' + rosterLimit(comp) + ')</h2>' +
         (players.length ? players.slice().sort(function (a, b) {
             return (Number(a.number) || 999) - (Number(b.number) || 999) ||
               String(a.name).localeCompare(String(b.name), 'pt-BR');
@@ -1795,6 +1839,13 @@
     if (!team) { toast('Selecione a equipe do atleta.'); return; }
     var comp = byId(state.competitions, team.competitionId);
     var existing = byId(state.players, String(data.get('id') || ''));
+    var canAdd = window.MLRoster ? window.MLRoster.canAdd(comp, state.players, team.id, existing)
+      : !!existing && existing.teamId === team.id || rosterStatus(comp, team.id).count < rosterLimit(comp);
+    if (!canAdd) {
+      toast(window.MLRoster ? window.MLRoster.blockedMessage(comp, state.players, team)
+        : '🚫 Limite atingido: ' + rosterStatus(comp, team.id).count + '/' + rosterLimit(comp) + ' atletas.');
+      return;
+    }
     var playerId = existing ? existing.id : uid('player');
     var photoFile = data.get('photoFile');
     var frenteFile = data.get('docFrenteFile');
@@ -2103,7 +2154,8 @@
         var t2 = byId(state.teams, id);
         if (!client || !t2 || t2.clientId !== client.id) return;
         mutate(function () { t2.rosterOpen = t2.rosterOpen === false ? true : false; },
-          t2.rosterOpen === false ? 'Elenco fechado 🔒' : 'Elenco aberto ✅');
+          t2.rosterOpen === false ? 'Elenco fechado 🔒 A equipe não adiciona nem edita atletas até você reabrir.'
+            : 'Elenco aberto ✅ A equipe já pode adicionar e editar atletas.');
         break;
       }
       case 'team-regen': {
@@ -2329,6 +2381,7 @@
         comp.groupCount = Number(data.get('groupCount')) || 4;
         comp.qualifiersPerGroup = Number(data.get('qualifiersPerGroup')) || 2;
         comp.slots = data.get('slots') === '' ? '' : Number(data.get('slots'));
+        comp.maxPlayersPerTeam = Math.max(1, Math.floor(Number(data.get('maxPlayersPerTeam')) || 15));
         comp.status = String(data.get('status') || 'inscricoes');
         comp.public = !!data.get('public');
         var coverFile = data.get('coverFile');
@@ -2554,7 +2607,7 @@
       case 'team-player-save': {
         var myTeam = currentTeam();
         if (!myTeam) { toast('Entre com o código do elenco primeiro.'); return; }
-        if (myTeam.rosterOpen === false) { toast('🔒 Elenco fechado pelo organizador.'); return; }
+        if (myTeam.rosterOpen === false) { toast('🔒 Elenco fechado: você não pode adicionar nem editar atletas até o organizador reabrir.'); return; }
         savePlayerFromForm(form, { teamId: myTeam.id });
         break;
       }

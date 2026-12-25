@@ -10,7 +10,7 @@
  *   accounts:     [{ id, clientId, name, email, provider, passwordHash?,
  *                    authUid?, createdAt }]  (login do organizador; ver auth.js)
  *   competitions: [{ id, clientId, name, modality, categories[], venue, format,
- *                    fee, slots, status, public, coverPhoto? }],
+ *                    fee, slots, maxPlayersPerTeam, status, public, coverPhoto? }],
  *   teams:        [{ id, clientId, competitionId, schoolId, name, category,
  *                    code, coach, contact, logoUrl, public }],
  *   schools:      [{ id, clientId, name, contact, logoUrl }],
@@ -71,7 +71,7 @@
         venue: 'Quadra Stochero — Alvorada/RS',
         format: 'Pontos corridos (3ª edição)',
         fee: 0,
-        slots: 9,
+        slots: 9, maxPlayersPerTeam: 15,
         startDate: '2026-12-20', seasonYear: 2026, status: 'em_andamento',
         public: true,
         // Foto de capa de exemplo enviada pelo Aimoré (fundo fraco dos cards;
@@ -88,7 +88,7 @@
         format: 'Grupos + mata-mata', groupCount: 4, qualifiersPerGroup: 2,
         groupsSimulationSeeded: true, simulationNote: 'Simulação: 4 grupos por categoria; equipes marcadas como simulação completam a chave.',
         fee: 150,
-        slots: 24,
+        slots: 24, maxPlayersPerTeam: 15,
         startDate: '2027-03-06', seasonYear: 2027,
         status: 'inscricoes',
         public: true
