@@ -79,17 +79,28 @@ html[data-theme] .brand-mark{transform:none}
 html[data-theme] .match .score{transform:none;box-shadow:none}
 
 /* ===== Topo e menu principal: compactos, hierarquia clara ===== */
+/* Alturas explícitas: premium.css não pode transformar as barras sticky
+   em relative, pois o top do menu deslocaria a barra sobre o conteúdo. */
+html[data-theme]{
+  --ml-topbar-height:55px;--ml-main-nav-height:55px;
+  scroll-padding-top:calc(var(--ml-topbar-height) + var(--ml-main-nav-height) + 12px)}
 html[data-theme] .topbar{
+  position:sticky;top:0;z-index:30;box-sizing:border-box;
   background:var(--ml-topbar-bg);color:var(--text);border-bottom:1px solid var(--border);
-  padding:8px 14px;min-height:0}
+  padding:8px 14px;min-height:var(--ml-topbar-height)}
 html[data-theme] .brand-text strong{font-size:17px}
 html[data-theme] .brand-text small{color:var(--muted);font-size:12px}
 html[data-theme] .brand-mark{
   border-radius:9px;background:var(--hero);color:#fff;border:0;
   width:36px;height:36px;font-size:15px}
 html[data-theme] .main-nav{
-  display:flex;gap:6px;background:var(--ml-topbar-bg);
-  border-bottom:1px solid var(--border);padding:8px 14px;top:53px}
+  position:sticky;top:var(--ml-topbar-height);z-index:29;box-sizing:border-box;
+  display:flex;gap:6px;background:var(--ml-topbar-bg);min-height:var(--ml-main-nav-height);
+  border-bottom:1px solid var(--border);padding:8px 14px}
+html[data-theme] .app>*,
+html[data-theme] .app .card,
+html[data-theme] .app h1,html[data-theme] .app h2,html[data-theme] .app h3{
+  scroll-margin-top:calc(var(--ml-topbar-height) + var(--ml-main-nav-height) + 12px)}
 html[data-theme] .nav-btn{
   flex:1;min-height:38px;padding:7px 4px;font-size:13.5px;font-weight:700;
   border-radius:10px;transform:none;text-transform:none;letter-spacing:0;box-shadow:none}
@@ -212,6 +223,8 @@ html[data-theme] .extra,html[data-theme] .mock{border-radius:14px;border-color:v
 .dot-roxo{background:linear-gradient(135deg,#4c2a8f 55%,#2ee6a8)}
 
 @media(max-width:480px){
+  /* Ícone e rótulo quebram em duas linhas no celular: reserva a altura real. */
+  html[data-theme]{--ml-main-nav-height:78px}
   html[data-theme] .nav-btn{font-size:12.5px;padding:7px 2px}
   html[data-theme] .menu-item{font-size:10.5px;min-height:48px}
   .brand-text small{display:none}

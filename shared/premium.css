@@ -64,7 +64,8 @@ body::before{content:"";position:fixed;inset:-22%;z-index:0;pointer-events:none;
   background-size:190px 190px,125px 125px;background-position:0 0,70px 90px;
   animation:ml-balls-drift 30s ease-in-out infinite alternate}
 @keyframes ml-balls-drift{from{transform:translate3d(-2.5%,-1.5%,0) rotate(-2deg)}to{transform:translate3d(2.5%,2%,0) rotate(3deg)}}
-.topbar,.main-nav,.app,.footer,main,header,footer{position:relative;z-index:1}
+.app,.footer,main,footer{position:relative;z-index:1}
+.topbar,.main-nav{position:sticky}
 .topbar{z-index:30}.main-nav{z-index:29}
 .app{color:var(--text,#f2f5ff)}
 .app h1,.app h2,.app h3,.app h4{color:var(--text,#f2f5ff)}

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "check": "node --check shared/tournament.js && node --check shared/seed.js && node --check shared/store.js && node --check shared/auth.js && node --check shared/eligibility.js && node --check shared/roster.js && node --check shared/crest.js && node --check shared/premium.js && node --check shared/mascot.js && node --check shared/themes.js && node --check shared/firebase-config.example.js && node --check gestao/app.js && node --check plataforma/app.js && if [ -f shared/firebase-config.js ]; then node --check shared/firebase-config.js; fi && echo OK",
-    "test": "node tests/auth.test.js && node tests/crest.test.js && node tests/intro.test.js && node tests/mascot.test.js && node tests/visitor.test.js && node tests/cover-menu.test.js && node tests/match-console.test.js && node tests/eligibility.test.js && node tests/tournament.test.js && node tests/roster-limit.test.js && node tests/code-theme-lineup.test.js && node tests/themes.test.js"
+    "test": "node tests/auth.test.js && node tests/crest.test.js && node tests/intro.test.js && node tests/mascot.test.js && node tests/visitor.test.js && node tests/cover-menu.test.js && node tests/match-console.test.js && node tests/eligibility.test.js && node tests/tournament.test.js && node tests/roster-limit.test.js && node tests/code-theme-lineup.test.js && node tests/themes.test.js && node tests/sticky-layout.test.js"
   },
   "version": "1.0.0"
 }
