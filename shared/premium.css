@@ -53,3 +53,62 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent,#22e6a8)!impor
 @media(max-width:640px){.crest-wall-crest{width:86px;height:96px}.match{grid-template-columns:1fr auto 1fr;padding:14px 8px}.match .crest{width:34px;height:38px}.match .team-name{font-size:14px}.hero{border-radius:22px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.hero,.card.tilt,.comp-card,.highlight,.mock,.court{transform:none!important}}
 @media print{.crest-wall{display:none!important}.hero,.card{transform:none!important;box-shadow:none!important}}
+
+/* MasterLeague padrão único — menus/botões inspirados em game de futebol
+   2002 (arte própria, sem marca/arte de terceiros), contraste em todos
+   os temas, bolas de futebol suaves ao fundo e transições 3D. */
+body{position:relative;background-color:var(--bg,#07152e);color:var(--text,#f2f5ff)}
+body::before{content:"";position:fixed;inset:-22%;z-index:0;pointer-events:none;opacity:.085;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Ccircle cx='90' cy='90' r='54' fill='%23ffffff' stroke='%2307152e' stroke-width='5'/%3E%3Cpath d='M90 62l24 17-9 28H75l-9-28z' fill='%2307152e'/%3E%3Cpath d='M90 36v26M128 57l-14 22M139 105l-34 2M104 139l-9-32M67 139l8-32M42 105l24-2M53 57l13 22' stroke='%2307152e' stroke-width='5' fill='none'/%3E%3C/svg%3E"),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 180 180'%3E%3Ccircle cx='90' cy='90' r='54' fill='%23ffffff' stroke='%2307152e' stroke-width='5'/%3E%3Cpath d='M90 62l24 17-9 28H75l-9-28z' fill='%2307152e'/%3E%3C/svg%3E");
+  background-size:190px 190px,125px 125px;background-position:0 0,70px 90px;
+  animation:ml-balls-drift 30s ease-in-out infinite alternate}
+@keyframes ml-balls-drift{from{transform:translate3d(-2.5%,-1.5%,0) rotate(-2deg)}to{transform:translate3d(2.5%,2%,0) rotate(3deg)}}
+.topbar,.main-nav,.app,.footer,main,header,footer{position:relative;z-index:1}
+.topbar{z-index:30}.main-nav{z-index:29}
+.app{color:var(--text,#f2f5ff)}
+.app h1,.app h2,.app h3,.app h4{color:var(--text,#f2f5ff)}
+.hero h1,.hero h2,.hero h3,.ml-stage h1,.ml-stage h2,.comp-control h2,.comp-control h3{color:#fff}
+.card{color:var(--text,#f2f5ff)}
+.muted,.card .muted,.small.muted{color:color-mix(in srgb,var(--text,#f2f5ff) 72%,transparent)}
+.hero .muted,.ml-stage .muted,.comp-control .muted,.has-cover .muted{color:rgba(255,255,255,.86)}
+.age-alert{color:#3a2400;background:linear-gradient(90deg,#fff3c4,#ffe08a)}
+.person.age-blocked,.age-blocked-card{color:var(--text,#f2f5ff)}
+/* Botões e menus: mesmo padrão em qualquer ambiente/tema. */
+.btn,.nav-btn,.tab-btn,.chip,.menu-item,.profile-tab,.category-menu-item,.quick-type,
+.player-quick,.bench-player,.lineup-pick,.game-back,.score-adjust button,.round-btn{
+  appearance:none;border:1px solid #6ea8ff;border-radius:7px;color:#fff!important;
+  background:linear-gradient(180deg,#173a75 0%,#0a1f47 58%,#061633 100%)!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.35),inset 0 -3px rgba(0,0,0,.38),0 9px 20px rgba(0,0,0,.28);
+  text-shadow:0 2px 3px rgba(0,0,0,.55);font-weight:900;
+  clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);
+  transform:perspective(700px) rotateX(0deg) translateY(0);
+  transition:transform .28s var(--ml-ease),filter .2s,box-shadow .28s,background .2s}
+.btn:hover,.nav-btn:hover,.tab-btn:hover,.chip:hover,.menu-item:hover,.profile-tab:hover,
+.category-menu-item:hover,.quick-type:hover,.player-quick:hover,.bench-player:hover,.lineup-pick:hover{
+  filter:brightness(1.18);transform:perspective(700px) rotateX(5deg) translateY(-2px);
+  box-shadow:inset 0 1px rgba(255,255,255,.45),inset 0 -3px rgba(0,0,0,.35),0 16px 28px rgba(0,0,0,.34)}
+.btn:active,.nav-btn:active,.tab-btn:active,.chip:active,.menu-item:active,.profile-tab:active,
+.category-menu-item:active,.quick-type:active,.player-quick:active,.bench-player:active,.lineup-pick:active{
+  transform:perspective(700px) rotateX(-3deg) translateY(1px) scale(.98)}
+.btn.primary,.nav-btn.active,.tab-btn.active,.chip.active,.menu-item.active,.profile-tab.active,
+.category-menu-item.active,.quick-type.active,.lineup-pick.active{
+  color:#fff!important;border-color:#8ff5c8;
+  background:linear-gradient(180deg,#1d7fe0 0%,#1455d9 45%,#0b2f7a 100%)!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.55),inset 0 -4px rgba(0,0,0,.35),0 14px 30px rgba(20,85,217,.42)}
+.btn.danger{border-color:#ff8a96;background:linear-gradient(180deg,#7a1d2b,#3d0d18)!important;color:#fff!important}
+.btn.ghost{background:linear-gradient(180deg,#24365e,#101f3d)!important}
+.category-menu-item span,.player-quick-name small,.bench-player small{color:#c9d9ff!important}
+.menu-grid,.profile-tabs,.quick-menu,.main-nav{perspective:900px}
+.app>*{animation:ml-screen-in .48s var(--ml-ease) both}
+@keyframes ml-screen-in{from{opacity:0;transform:perspective(1100px) translateY(18px) rotateX(4deg) scale(.992)}to{opacity:1;transform:perspective(1100px) translateY(0) rotateX(0) scale(1)}}
+input[type=text],input[type=date],input[type=datetime-local],input[type=number],input[type=tel],
+input[type=email],input[type=password],select,textarea{
+  background:#07152e!important;color:#fff!important;border-color:#5f83bd!important}
+input::placeholder,textarea::placeholder{color:#b9c9e8}
+.badge{background:#0a1f47;color:#fff;border-color:#6ea8ff}
+.badge.ok{color:#8ff5c8}.badge.warn{color:#ffe08a}.badge.bad{color:#ffb3ba}
+@media(prefers-reduced-motion:reduce){body::before,.app>*{animation:none!important}
+  .btn,.nav-btn,.tab-btn,.chip,.menu-item,.profile-tab,.category-menu-item,.quick-type,
+  .player-quick,.bench-player,.lineup-pick{transition:none!important;transform:none!important}}
+@media print{body::before{display:none!important}.app>*{animation:none!important}}

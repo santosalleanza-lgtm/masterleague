@@ -127,7 +127,8 @@
         name: def.name,
         category: def.category,
         // Código de elenco de demonstração (trocar em produção; ver README).
-        accessCode: 'EQUIPE-DEMO-' + String(i + 1).padStart(2, '0'),
+        accessCode: 'MLDE' + String(i + 1).padStart(2, '0'),
+        legacyAccessCodes: ['EQUIPE-DEMO-' + String(i + 1).padStart(2, '0')],
         coach: '',
         contact: '',
         logoUrl: '', activeInCompetition: true,
@@ -167,7 +168,8 @@
         id: 'equipe-' + slug(def.name) + '-taca-' + slug(def.category),
         clientId: 'admin', competitionId: COMP_TACA, schoolId: schoolId,
         name: def.name, category: def.category,
-        accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
+        accessCode: 'MLTA' + String(i + 1).padStart(2, '0'),
+        legacyAccessCodes: ['EQUIPE-TACA-' + String(i + 1).padStart(2, '0')],
         coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true,
         simulated: !!def.simulated, public: true
       });
@@ -176,14 +178,14 @@
     // ---- Atletas e documentos FICTÍCIOS (demo) ----
     var firstNames = ['Arthur', 'Bernardo', 'Caio', 'Davi', 'Enzo', 'Felipe', 'Gabriel', 'Heitor', 'Igor', 'João'];
     var lastNames = ['Demo', 'Exemplo', 'Fictício', 'Teste', 'Amostra'];
-    var positions = ['Goleiro', 'Fixo', 'Ala', 'Ala', 'Pivô'];
+    var positions = ['Goleiro', 'Fixo', 'Ala', 'Ala', 'Pivô', 'Ala', 'Fixo', 'Pivô'];
     var players = [];
     var documents = [];
 
     teams
       .filter(function (t) { return t.competitionId === COMP_LIGA; })
       .forEach(function (team, ti) {
-        for (var p = 0; p < 5; p++) {
+        for (var p = 0; p < 8; p++) {
           var pid = 'atleta-demo-' + (ti + 1) + '-' + (p + 1);
           players.push({
             id: pid,
@@ -195,6 +197,7 @@
             document: 'DEMO-' + (ti + 1) + '-' + (p + 1),
             category: team.category,
             position: positions[p],
+            lineup: p < 5 ? 'titular' : 'reserva',
             number: p + 1,
             photoUrl: '',
             demo: true

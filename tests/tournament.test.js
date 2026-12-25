@@ -94,7 +94,7 @@ assert.ok(app.includes('function organogramHTML') && app.includes('Mata-mata —
 assert.ok(app.includes('generate-groups-knockout') && app.includes('Gerar grupos + mata-mata'),
   'gerador reutilizável no organizador');
 assert.ok(app.includes('Aguardando classificados'), 'placeholder não opera placar');
-assert.ok(index.includes('shared/tournament.js?v=20261225074523'), 'tournament.js versionado na página');
+assert.ok(index.includes('shared/tournament.js?v=20261225075200'), 'tournament.js versionado na página');
 assert.ok(css.includes('.bracket{') && css.includes('.crest-btn{') && css.includes('.lineup-picker{'),
   'CSS do organograma/escudo/escalação');
 console.log('tournament.test.js: grupos+mata-mata, organograma e escalação filtrada OK');

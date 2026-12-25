@@ -454,3 +454,36 @@ button.bracket-side:hover{border-color:var(--accent)}
   .crest-btn:hover,.lineup-pick:hover{transform:none}}
 
 .roster-counter{vertical-align:middle}.roster-help{margin:4px 0 8px;line-height:1.45}
+
+/* Código secreto, quadra de futsal e elenco inteiro em botões menores */
+.code-secret{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px}
+.code-secret>span{font-size:22px;letter-spacing:.18em}
+.code-eye{flex:0 0 auto;min-height:36px;padding:6px 10px}
+.lineup-section{margin:0 0 12px}
+.lineup-section h5{margin:10px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--text)}
+.player-quick,.bench-player{min-height:38px;padding:5px 7px;margin:0 0 5px;border-radius:7px;font-size:13px;line-height:1.12}
+.player-quick .player-num,.bench-player .player-num{width:26px;height:26px;font-size:13px;background:#f2c14e;color:#17202a;border:2px solid #fff}
+.player-quick-name small,.bench-player small{font-size:10.5px;font-weight:700}
+.quick-type{min-height:42px;padding:5px 2px;font-size:13px}
+.court-card{overflow:hidden}
+.futsal-court{min-height:430px;border-radius:14px;
+  background:radial-gradient(ellipse at 50% 50%,rgba(255,255,255,.16),transparent 52%),
+  repeating-linear-gradient(0deg,rgba(255,255,255,.07) 0 38px,transparent 38px 76px),
+  linear-gradient(180deg,#20a35e,#0d7a43 55%,#075c35)}
+.futsal-court .box-top,.futsal-court .box-bottom{width:58%;height:82px;border-radius:0 0 90px 90px}
+.futsal-court .box-bottom{border-radius:90px 90px 0 0}
+.court-goal{position:absolute;left:50%;transform:translateX(-50%);width:92px;height:12px;z-index:1;
+  background:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 9px),rgba(255,255,255,.28);
+  border:3px solid #fff;border-radius:3px;pointer-events:none}
+.goal-top{top:2px}.goal-bottom{bottom:2px}
+.court-penalty{position:absolute;left:50%;width:9px;height:9px;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 0 0 3px rgba(255,255,255,.25);pointer-events:none}
+.penalty-top{top:23%}.penalty-bottom{top:77%}
+.court-player{width:78px}
+.court-player .shirt{width:38px;height:38px;font-size:15px}
+.court-player .pname{font-size:11px;max-width:78px}
+.court-player .pname small{display:block;font-size:9.5px;opacity:.85}
+.bench-game{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.bench-player{display:flex;align-items:center;gap:7px;width:100%;text-align:left;cursor:pointer}
+@media(max-width:640px){.bench-game{grid-template-columns:1fr 1fr}.futsal-court{min-height:400px}
+  .player-quick,.bench-player{font-size:12px}.code-secret>span{font-size:19px}}

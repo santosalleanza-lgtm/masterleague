@@ -118,7 +118,7 @@ const seed = () => JSON.parse(JSON.stringify(sandbox.window.PCSeed()));
 
   // --- Equipe: código do elenco do seed resolve para a equipe ---
   const team = state.teams.find(
-    (t) => PCAuth.normCode(t.accessCode) === 'EQUIPE-DEMO-01'
+    (t) => PCAuth.normCode(t.accessCode) === 'MLDE01'
   );
   assert.ok(team, 'equipe do seed tem accessCode');
   assert.strictEqual(team.competitionId, 'comp-liga-prime-demo');

@@ -57,7 +57,7 @@ de credenciais**, com abas de perfil (sem etapa de pergunta):
   vincula a conta ao cliente;
 - **Treinador** — conta própria de treinador (criada com o código do
   elenco da equipe; vários treinadores por equipe) **ou** entrar só com o
-  código do elenco (`XXXX-XXXX-XXXX` ou link `?elenco=CODIGO`), sem conta;
+  código do elenco de **6 caracteres** (ou link `?elenco=CODIGO`), sem conta; códigos longos antigos migram e continuam aceitos na transição, e no card da equipe o código fica **oculto** até tocar no olho ou enviar;
 - **Administrador** — senha da Gestão MasterLeague (demo
   `admin123`; produção = Firebase Auth com claim admin);
 - **Visitante** (link discreto) — tabela, jogos e artilharia públicos,
@@ -289,7 +289,7 @@ npm run check   # node --check em todos os JavaScript do projeto
 - Nunca use imagem ou documento de atleta menor de idade sem autorização dos
   responsáveis; fotos e documentos ficam em coleções/caminhos privados.
 - O seed só contém dados fictícios marcados `demo`.
-- Senha da demo (`admin123`) e códigos `ORG-DEMO-2026` / `EQUIPE-DEMO-*` são
+- Senha da demo (`admin123`) e códigos `ORG-DEMO-2026` / `MLDE**` (legado `EQUIPE-DEMO-*`) são
   de demonstração: troque/regeneres antes de qualquer uso real.
 
 
@@ -297,3 +297,10 @@ npm run check   # node --check em todos os JavaScript do projeto
 
 - Cada competição tem **limite de atletas por equipe** configurável pelo organizador (padrão **15**). A interface mostra o contador `X/15`, avisa quando restam até 2 vagas e bloqueia novo cadastro (equipe ou organizador) ao atingir o limite. Editar atleta já inscrito na mesma equipe continua permitido; reduzir o limite não apaga atletas, só bloqueia novos até regularizar.
 - **Fechar elenco**: a equipe não consegue adicionar nem editar atletas até o organizador reabrir; consulta de tabela, jogos e artilharia continua liberada.
+
+
+## Código do elenco, tema e escalação completa
+
+- Código do elenco novo tem **6 caracteres**; equipes antigas são migradas automaticamente e o código longo anterior continua aceito na transição (`legacyAccessCodes`). Regenerar o código invalida o anterior e o legado. No gerenciamento, código e link ficam ocultos (`••••••`) até o organizador tocar em **Mostrar** ou enviar/copiar.
+- Menus e botões usam um **padrão único inspirado em game de futebol 2002** (arte própria): azul-marinho, recorte inclinado, ativo azul vivo, transições 3D suaves e fundo com bolas de futebol em movimento lento, com contraste corrigido nos temas claros e escuros.
+- A escalação usa **quadra de futsal** com titulares posicionados e todo o restante do elenco logo abaixo em botões menores. No placar ao vivo, titulares, reservas e atletas a definir aparecem separados e todos registram gol, cartão, falta ou craque em um clique.

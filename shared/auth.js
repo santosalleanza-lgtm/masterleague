@@ -179,7 +179,8 @@
     var c = normCode(code);
     if (!c) return null;
     return (state.teams || []).filter(function (t) {
-      return normCode(t.accessCode || t.code) === c;
+      var codes = [t.accessCode || t.code].concat(t.legacyAccessCodes || []);
+      return codes.some(function (x) { return normCode(x) === c; });
     })[0] || null;
   }
   function teamForAccount(state, account) {

@@ -43,17 +43,41 @@
   }
   function byId(list, id) { return (list || []).filter(function (x) { return x && x.id === id; })[0] || null; }
   function normCode(v) { return String(v || '').trim().toUpperCase().replace(/\s+/g, ''); }
+  var TEAM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function teamCodeMatches(team, code) {
+    var wanted = normCode(code);
+    if (!team || !wanted) return false;
+    return [team.accessCode || team.code].concat(team.legacyAccessCodes || [])
+      .some(function (x) { return normCode(x) === wanted; });
+  }
   function genTeamCode(state) {
-    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    function block() {
-      var s = '';
-      for (var i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
-      return s;
-    }
     var code;
-    do { code = block() + '-' + block() + '-' + block(); }
-    while (state.teams.some(function (t) { return normCode(t.accessCode) === code; }));
+    do {
+      code = '';
+      for (var i = 0; i < 6; i++) code += TEAM_CODE_CHARS[Math.floor(Math.random() * TEAM_CODE_CHARS.length)];
+    } while ((state.teams || []).some(function (t) { return teamCodeMatches(t, code); }));
     return code;
+  }
+  function migratedTeamCode(team, used) {
+    var old = normCode(team.accessCode || team.code);
+    var demo = old.match(/^EQUIPE-(DEMO|TACA)-(\d{2})$/);
+    if (demo) return (demo[1] === 'DEMO' ? 'MLDE' : 'MLTA') + demo[2];
+    var seedText = String(team.id || team.name || old);
+    var hash = 2166136261;
+    for (var i = 0; i < seedText.length; i++) {
+      hash ^= seedText.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    for (var attempt = 0; attempt < 100; attempt++) {
+      var n = (hash + attempt * 2654435761) >>> 0;
+      var code = '';
+      for (var j = 0; j < 6; j++) {
+        code += TEAM_CODE_CHARS[n % TEAM_CODE_CHARS.length];
+        n = Math.floor(n / TEAM_CODE_CHARS.length) + attempt + j;
+      }
+      if (!used[code]) return code;
+    }
+    return genTeamCode({ teams: [] });
   }
   function fmtDate(v) {
     if (!v) return 'Data a definir';
@@ -171,7 +195,8 @@
     teamCode: '',
     teamTab: 'elenco',          // elenco | escalacao | tabela | artilharia | outras
     teamEditPlayerId: '',
-    lockedClientName: ''
+    lockedClientName: '',
+    revealedTeamCodes: {}
   };
 
   function normalize(s) {
@@ -180,7 +205,45 @@
     Object.keys(base).forEach(function (k) { base[k] = Array.isArray(s[k]) ? s[k] : []; });
     // Compat: seed/estados antigos guardavam o código da equipe em `code`.
     base.teams.forEach(function (t) { if (!t.accessCode && t.code) t.accessCode = t.code; if (t.activeInCompetition == null) t.activeInCompetition = t.status !== 'desistente'; });
+    // Código do elenco curto: 6 caracteres. Códigos longos antigos migram
+    // para o novo formato, mas continuam aceitos na transição (legacy).
+    var usedTeamCodes = {};
+    base.teams.forEach(function (t) {
+      var current = normCode(t.accessCode);
+      if (/^[A-Z0-9]{6}$/.test(current) && !usedTeamCodes[current]) usedTeamCodes[current] = true;
+    });
+    base.teams.forEach(function (t) {
+      var current = normCode(t.accessCode);
+      t.legacyAccessCodes = Array.isArray(t.legacyAccessCodes) ? t.legacyAccessCodes : [];
+      if (!/^[A-Z0-9]{6}$/.test(current) || base.teams.some(function (x) {
+        return x !== t && normCode(x.accessCode) === current && base.teams.indexOf(x) < base.teams.indexOf(t);
+      })) {
+        if (current && t.legacyAccessCodes.indexOf(current) < 0) t.legacyAccessCodes.push(current);
+        t.accessCode = migratedTeamCode(t, usedTeamCodes);
+        usedTeamCodes[t.accessCode] = true;
+      } else t.accessCode = current;
+      delete t.code;
+    });
     base.players.forEach(function (pl) { if (!pl.birth && pl.birthDate) pl.birth = pl.birthDate; });
+    // Demo antiga só tinha 5 titulares: completa com reservas fictícios
+    // para a quadra e o lançamento mostrarem o elenco inteiro.
+    base.teams.filter(function (t) { return t.competitionId === 'comp-liga-prime-demo'; }).forEach(function (team, ti) {
+      var roster = base.players.filter(function (p) { return p.teamId === team.id; });
+      roster.forEach(function (p) { if (!p.lineup) p.lineup = Number(p.number) <= 5 ? 'titular' : 'reserva'; });
+      if (!roster.some(function (p) { return p.demo; })) return;
+      ['Arthur', 'Bernardo', 'Caio'].forEach(function (name, ri) {
+        var number = ri + 6;
+        if (roster.some(function (p) { return Number(p.number) === number; })) return;
+        base.players.push({
+          id: 'atleta-demo-' + (ti + 1) + '-' + number, clientId: team.clientId,
+          competitionId: team.competitionId, teamId: team.id,
+          name: name + ' Reserva (demo)', birth: '', birthDate: '',
+          document: 'DEMO-' + (ti + 1) + '-' + number, category: team.category,
+          position: ['Ala', 'Fixo', 'Pivô'][ri], lineup: 'reserva', number: number,
+          photoUrl: '', demo: true
+        });
+      });
+    });
     // Capa de exemplo da Liga Prime para estados salvos antes do coverPhoto.
     base.competitions.forEach(function (c) {
       if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
@@ -211,7 +274,7 @@
         var teamId = 'equipe-' + slug + '-taca-' + def[1].toLowerCase();
         if (!base.teams.some(function (x) { return x.id === teamId; })) {
           base.teams.push({ id: teamId, clientId: 'admin', competitionId: taca.id, schoolId: schoolId,
-            name: def[0], category: def[1], accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
+            name: def[0], category: def[1], accessCode: 'MLTA' + String(i + 1).padStart(2, '0'), legacyAccessCodes: ['EQUIPE-TACA-' + String(i + 1).padStart(2, '0')],
             coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true,
             simulated: !!def[2], public: true });
         }
@@ -749,13 +812,13 @@
       '<div class="field"><label for="trainerRegPassword">Crie uma senha <span class="req">*</span></label>' +
       '<input id="trainerRegPassword" name="password" type="password" autocomplete="new-password" minlength="6" required></div>' +
       '<div class="field"><label for="trainerTeamCode">Código do elenco <span class="req">*</span></label>' +
-      '<input id="trainerTeamCode" name="teamCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required></div>' +
+      '<input id="trainerTeamCode" name="teamCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="ABC123" maxlength="24" required></div>' +
       '<button class="btn primary" type="submit" style="width:100%">Criar conta e entrar</button></form></div>' +
       '<div class="card auth-card"><h2 style="margin-top:0">⚡ Entrar só com o código</h2>' +
-      '<p class="muted small">Sem criar conta: digite o código do elenco (XXXX-XXXX-XXXX).</p>' +
+      '<p class="muted small">Sem criar conta: digite o código do elenco de 6 caracteres.</p>' +
       '<form data-form="team-login">' +
       '<div class="field"><label for="homeTeamCode">Código do elenco <span class="req">*</span></label>' +
-      '<input id="homeTeamCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required></div>' +
+      '<input id="homeTeamCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="ABC123" maxlength="24" required></div>' +
       '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>' +
       '</div>';
   }
@@ -1258,9 +1321,15 @@
         '<p class="muted small roster-help">' + (team.rosterOpen === false
           ? '🔒 Elenco fechado: a equipe não adiciona nem edita atletas até você reabrir.'
           : 'Fechar o elenco impede a equipe de adicionar ou editar atletas até você reabrir.') + '</p>' +
-        '<p class="small" style="margin-bottom:4px">Código do elenco (envie para a equipe):</p>' +
-        '<div class="code-box">' + esc(team.accessCode || '—') + '</div>' +
-        '<p class="small muted" style="word-break:break-all">Link direto: ' + esc(teamLink(team)) + '</p>' +
+        '<p class="small" style="margin-bottom:4px">Código do elenco (oculto por segurança):</p>' +
+        '<div class="code-box code-secret"><span aria-label="' + (ui.revealedTeamCodes[team.id] ? 'Código visível' : 'Código oculto') + '">' +
+          esc(ui.revealedTeamCodes[team.id] ? (team.accessCode || '—') : '••••••') + '</span>' +
+          '<button type="button" class="btn small-btn code-eye" data-action="team-toggle-code" data-id="' + esc(team.id) +
+          '" aria-pressed="' + !!ui.revealedTeamCodes[team.id] + '" aria-label="' +
+          (ui.revealedTeamCodes[team.id] ? 'Ocultar código do elenco' : 'Mostrar código do elenco') + '">' +
+          (ui.revealedTeamCodes[team.id] ? '🙈 Ocultar' : '👁️ Mostrar') + '</button></div>' +
+        '<p class="small muted" style="word-break:break-all">' +
+          (ui.revealedTeamCodes[team.id] ? 'Link direto: ' + esc(teamLink(team)) : 'Link direto oculto junto com o código. Use Mostrar, Copiar ou Enviar.') + '</p>' +
         '<div class="btn-row">' +
         '<button type="button" class="btn small-btn" data-action="team-copy" data-id="' + esc(team.id) + '">📋 Copiar código + link</button>' +
         '<a class="btn small-btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(teamCodeText(team)) + '">💬 Enviar código no WhatsApp</a>' +
@@ -1333,19 +1402,41 @@
       counts[e.playerId] = counts[e.playerId] || {};
       counts[e.playerId][e.type] = (counts[e.playerId][e.type] || 0) + 1;
     });
-    return '<div class="lineup-col"><h4>' + crestHTML(team, 'crest-sm') + esc(team.name) + '</h4>' +
-      (players.length ? players.map(function (pl) {
-        var c = counts[pl.id] || {};
-        var marks = (c.gol ? ' ⚽' + c.gol : '') + (c.amarelo ? ' 🟨' : '') +
-          (c.vermelho ? ' 🟥' : '') + (c.falta ? ' ✋' + c.falta : '') +
-          (live.starPlayerId === pl.id ? ' ⭐' : '');
-        return '<button type="button" class="player-quick' + (live.starPlayerId === pl.id ? ' is-star' : '') +
-          '" data-action="quick-event" data-id="' + esc(pl.id) + '" data-team="' + esc(team.id) + '">' +
-          '<span class="player-num">' + esc(pl.number || '–') + '</span>' +
-          '<span class="player-quick-name">' + esc(pl.nickname || pl.name) +
-          (pl.position ? '<small>' + esc(pl.position) + (pl.lineup === 'reserva' ? ' · reserva' : '') + '</small>' : '') +
-          '</span><span class="player-marks">' + marks + '</span></button>';
-      }).join('') : '<div class="empty">Elenco vazio. Cadastre os atletas para lançar em um clique.</div>') + '</div>';
+    function playerButton(pl) {
+      var c = counts[pl.id] || {};
+      var marks = (c.gol ? ' ⚽' + c.gol : '') + (c.amarelo ? ' 🟨' : '') +
+        (c.vermelho ? ' 🟥' : '') + (c.falta ? ' ✋' + c.falta : '') +
+        (live.starPlayerId === pl.id ? ' ⭐' : '');
+      var role = pl.lineup === 'reserva' ? 'Reserva' : pl.lineup === 'titular' ? 'Titular' : 'A definir';
+      return '<button type="button" class="player-quick game-player' + (live.starPlayerId === pl.id ? ' is-star' : '') +
+        '" data-action="quick-event" data-id="' + esc(pl.id) + '" data-team="' + esc(team.id) +
+        '" aria-label="Registrar lance para ' + esc(pl.nickname || pl.name) + ', ' + role.toLowerCase() + '">' +
+        '<span class="player-num">' + esc(pl.number || '–') + '</span>' +
+        '<span class="player-quick-name">' + esc(pl.nickname || pl.name) +
+        '<small>' + esc(pl.position || 'Atleta') + ' · ' + role + '</small></span>' +
+        '<span class="player-marks">' + marks + '</span></button>';
+    }
+    function section(label, list) {
+      if (!list.length) return '';
+      return '<div class="lineup-section"><h5>' + label + ' (' + list.length + ')</h5>' +
+        list.map(playerButton).join('') + '</div>';
+    }
+    var starters = players.filter(function (pl) { return pl.lineup === 'titular'; });
+    var reserves = players.filter(function (pl) { return pl.lineup === 'reserva'; });
+    var undefined_ = players.filter(function (pl) { return !pl.lineup || pl.lineup === 'definir'; });
+    // Sem marcação nenhuma, os 5 primeiros são a prévia de titulares e o
+    // restante continua visível/clicável como banco — ninguém some.
+    if (!starters.length && players.length) {
+      starters = players.slice(0, 5);
+      reserves = players.slice(5);
+      undefined_ = [];
+    }
+    return '<div class="lineup-col"><h4>' + crestHTML(team, 'crest-sm') + esc(team.name) +
+      ' <span class="badge">' + players.length + ' atletas</span></h4>' +
+      (players.length
+        ? section('▶ Titulares', starters) + section('🪑 Reservas — também registram lance', reserves) +
+          section('❓ A definir', undefined_)
+        : '<div class="empty">Elenco vazio. Cadastre os atletas para lançar em um clique.</div>') + '</div>';
   }
   function orgMatchesHTML(client, comp) {
     var teams = compTeams(comp.id);
@@ -1676,17 +1767,17 @@
   /* ================= Equipe (código do elenco) ================= */
   function currentTeam() {
     if (!ui.teamCode) return null;
-    return state.teams.filter(function (t) { return normCode(t.accessCode) === normCode(ui.teamCode); })[0] || null;
+    return state.teams.filter(function (t) { return teamCodeMatches(t, ui.teamCode); })[0] || null;
   }
   function renderTeam() {
     var team = currentTeam();
     if (!team) {
       return '<div class="hero"><h1>👕 Área da equipe</h1>' +
-        '<p>Digite o código do elenco que o organizador enviou (formato XXXX-XXXX-XXXX) para preencher atletas, foto e documentos.</p></div>' +
+        '<p>Digite o código do elenco que o organizador enviou (6 caracteres; código antigo também entra na transição) para preencher atletas, foto e documentos.</p></div>' +
         '<div class="card"><form data-form="team-login">' +
         '<div class="field"><label for="teamCodeInput">Código do elenco <span class="req">*</span></label>' +
         '<input id="teamCodeInput" name="code" type="text" autocomplete="off" autocapitalize="characters" ' +
-        'placeholder="XXXX-XXXX-XXXX" value="' + esc(ui.teamCode || '') + '" required></div>' +
+        'placeholder="ABC123" maxlength="24" value="' + esc(ui.teamCode || '') + '" required></div>' +
         '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>';
     }
     var comp = byId(state.competitions, team.competitionId);
@@ -1760,38 +1851,57 @@
     return html;
   }
 
-  /* Quadra animada com titulares posicionados e reservas no banco */
+  /* Quadra de futsal com o elenco inteiro: titulares posicionados e
+     reservas/a definir em botões menores estilo game logo abaixo. */
   function courtHTML(team, players) {
-    var starters = players.filter(function (p) { return p.lineup === 'titular'; });
-    if(!starters.length) starters=players.slice(0,5); // prévia pública quando titular ainda não foi marcado
-    var bench = players.filter(function (p) { return p.lineup === 'reserva'; });
-    var undefined_ = players.filter(function (p) { return !p.lineup || p.lineup === 'definir'; });
-    /* Posições em % (x, y): goleiro embaixo, linhas subindo. Extras entram em fileiras. */
-    var spots = [[50, 88], [22, 68], [78, 68], [50, 52], [50, 28],
-                 [18, 38], [82, 38], [35, 80], [65, 80], [35, 18], [65, 18]];
-    var html = '<div class="card"><h2 style="margin-top:0">🏟️ Escalação — ' + esc(team.name) + '</h2>' +
-      '<p class="muted small">Marque cada atleta como <strong>titular</strong> ou <strong>reserva</strong> na aba Meu elenco. Os titulares aparecem na quadra.</p>' +
-      '<div class="court"><div class="half-line"></div><div class="box-top"></div><div class="box-bottom"></div>';
-    if (!starters.length) {
-      html += '<div class="court-empty">Nenhum titular definido ainda.<br>Volte em “Meu elenco” e marque os titulares.</div>';
+    var sorted = players.slice().sort(function (a, b) {
+      return (Number(a.number) || 99) - (Number(b.number) || 99);
+    });
+    var starters = sorted.filter(function (p) { return p.lineup === 'titular'; });
+    var reserves = sorted.filter(function (p) { return p.lineup === 'reserva'; });
+    var undefined_ = sorted.filter(function (p) { return !p.lineup || p.lineup === 'definir'; });
+    if (!starters.length && sorted.length) {
+      starters = sorted.slice(0, 5);
+      reserves = sorted.slice(5);
+      undefined_ = [];
+    }
+    var courtStarters = starters.slice(0, 5);
+    var extraStarters = starters.slice(5);
+    var spots = [[50, 88], [20, 66], [80, 66], [50, 50], [50, 25]];
+    function benchButton(p, role) {
+      return '<button type="button" class="bench-player game-player" data-player-id="' + esc(p.id) +
+        '" aria-label="' + esc(p.nickname || p.name) + ', ' + role.toLowerCase() + '">' +
+        '<span class="player-num">' + esc(p.number || '–') + '</span>' +
+        '<span class="player-quick-name">' + esc(p.nickname || p.name) +
+        '<small>' + esc(p.position || 'Atleta') + ' · ' + role + '</small></span></button>';
+    }
+    function benchSection(title, list, role) {
+      return '<h3>' + title + ' (' + list.length + ')</h3>' +
+        (list.length ? '<div class="bench bench-game">' + list.map(function (p) {
+          return benchButton(p, role);
+        }).join('') + '</div>' : '<p class="muted small">Nenhum atleta nesta lista.</p>');
+    }
+    var html = '<div class="card court-card"><h2 style="margin-top:0">🏟️ Escalação — ' + esc(team.name) +
+      ' <span class="badge">' + players.length + ' atletas</span></h2>' +
+      '<p class="muted small">Quadra de <strong>futsal</strong> com os titulares. Reservas e atletas a definir ficam logo abaixo, ' +
+      'em botões menores — no lançamento do jogo, <strong>reserva também registra gol, cartão, falta e craque</strong>.</p>' +
+      '<div class="court futsal-court" aria-label="Quadra de futsal com titulares">' +
+      '<div class="court-goal goal-top"></div><div class="court-goal goal-bottom"></div>' +
+      '<div class="half-line"></div><div class="box-top"></div><div class="box-bottom"></div>' +
+      '<div class="court-penalty penalty-top"></div><div class="court-penalty penalty-bottom"></div>';
+    if (!courtStarters.length) {
+      html += '<div class="court-empty">Nenhum atleta cadastrado ainda.</div>';
     } else {
-      html += starters.map(function (p, i) {
-        var spot = spots[i] || [12 + (i % 5) * 19, 12 + Math.floor(i / 5) * 14];
+      html += courtStarters.map(function (p, i) {
+        var spot = spots[i];
         return '<div class="court-player" style="left:' + spot[0] + '%;top:' + spot[1] + '%">' +
           '<span class="shirt">' + esc(p.number || '•') + '</span>' +
-          '<span class="pname">' + esc(p.nickname || p.name) + '</span></div>';
+          '<span class="pname">' + esc(p.nickname || p.name) + '<small>Titular · ' + esc(p.position || 'Atleta') + '</small></span></div>';
       }).join('');
     }
     html += '</div>';
-    html += '<h3>🪑 Banco de reservas (' + bench.length + ')</h3>' +
-      (bench.length ? '<div class="bench">' + bench.map(function (p) {
-          return '<span class="badge">' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.nickname || p.name) + '</span>';
-        }).join('') + '</div>' : '<p class="muted small">Nenhum reserva marcado.</p>');
-    if (undefined_.length) {
-      html += '<h3>❓ A definir (' + undefined_.length + ')</h3><div class="bench">' + undefined_.map(function (p) {
-        return '<span class="badge warn">' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.nickname || p.name) + '</span>';
-      }).join('') + '</div>';
-    }
+    html += benchSection('🪑 Banco de reservas', reserves.concat(extraStarters), 'Reserva');
+    if (undefined_.length) html += benchSection('❓ A definir', undefined_, 'A definir');
     return html + '</div>';
   }
 
@@ -2162,7 +2272,8 @@
         var t3 = byId(state.teams, id);
         if (!client || !t3 || t3.clientId !== client.id) return;
         if (!confirm('Gerar um código novo? O código atual para de funcionar.')) return;
-        mutate(function () { t3.accessCode = genTeamCode(state); }, 'Novo código gerado: ' + t3.accessCode);
+        delete ui.revealedTeamCodes[t3.id];
+        mutate(function () { t3.accessCode = genTeamCode(state); t3.legacyAccessCodes = []; }, 'Novo código de 6 caracteres gerado e oculto. Toque no olho para mostrar.');
         break;
       }
       case 'team-toggle-active': {
@@ -2177,6 +2288,7 @@
       case 'team-share-code': {
         var tShare = byId(state.teams, id);
         if (!tShare) return;
+        ui.revealedTeamCodes[tShare.id] = true; render();
         var shareText = teamCodeText(tShare);
         if (navigator.share) navigator.share({ title: 'Código do elenco MasterLeague', text: shareText, url: teamLink(tShare) }).catch(function(){});
         else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shareText).then(function(){ toast('Código copiado para enviar 📋'); });
@@ -2195,9 +2307,15 @@
         }, approve ? 'Exceção de idade aprovada ✅' : 'Exceção de idade revogada ⚠️');
         break;
       }
+      case 'team-toggle-code': {
+        if (ui.revealedTeamCodes[id]) delete ui.revealedTeamCodes[id];
+        else ui.revealedTeamCodes[id] = true;
+        render(); break;
+      }
       case 'team-copy': {
         var t4 = byId(state.teams, id);
         if (!t4) return;
+        ui.revealedTeamCodes[t4.id] = true; render();
         var text = teamCodeText(t4);
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(function () { toast('Código + link copiados 📋'); },
@@ -2354,7 +2472,7 @@
       }
       case 'team-login': {
         var tCode = normCode(data.get('code'));
-        var team = state.teams.filter(function (t) { return normCode(t.accessCode) === tCode && tCode; })[0];
+        var team = state.teams.filter(function (t) { return teamCodeMatches(t, tCode); })[0];
         if (!team) { toast('Código do elenco não encontrado. Confira com o organizador.'); return; }
         ui.teamCode = team.accessCode;
         sessionStorage.setItem('pc-team-code', team.accessCode);
@@ -2430,7 +2548,7 @@
             if (!existingTeam) state.teams.push(team2);
             ui.editTeamId = '';
             toast(existingTeam ? 'Equipe atualizada ✅'
-              : 'Equipe criada ✅ Código do elenco: ' + team2.accessCode);
+              : 'Equipe criada ✅ Código de 6 caracteres gerado e oculto no card.');
           });
         };
         if (!String(data.get('name') || '').trim()) { toast('Informe o nome da equipe.'); return; }
