@@ -461,6 +461,9 @@
       }
     }, 3400);
   }
+  document.addEventListener('ml-mascot-interact', function () {
+    clearTimeout(introTimer); introTimer = null; // interagindo com o mascote: não avança sozinho
+  });
   function skipIntro() {
     clearTimeout(introTimer); introTimer = null;
     ui.introStage = 'credentials';
@@ -480,6 +483,7 @@
   function renderWelcome() {
     return '<section class="ml-intro" aria-label="Boas-vindas à MasterLeague">' +
       allCrestsWallHTML() +
+      '<div data-ml-mascot aria-label="Mascote goleiro interativo da MasterLeague no estádio"></div>' +
       '<div class="ml-intro-glow" aria-hidden="true"></div>' +
       '<button type="button" class="ml-welcome-card" data-action="intro-skip" ' +
       'aria-label="Bem-vindo à MasterLeague. Toque para continuar.">' +
@@ -557,6 +561,7 @@
     };
     var t = titles[ui.profile] || titles.organizador;
     var html = '<section class="ml-stage">' + allCrestsWallHTML() +
+      '<div data-ml-mascot aria-label="Mascote goleiro interativo da MasterLeague no estádio"></div>' +
       '<div class="ml-stage-head reveal"><p class="ml-kicker">🏆 MasterLeague</p>' +
       '<h1 tabindex="-1" data-stage-title>Entrar na MasterLeague</h1><p>' + t[2] + '</p></div>' +
       profileTabsHTML();

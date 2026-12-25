@@ -1,0 +1,111 @@
+/* MasterLeague — mascote goleiro interativo + estádio dia/pôr do sol/noite.
+   Arte original SVG/CSS. Transição cinematográfica na troca de cenário. */
+.ml-mascot-scene{position:relative;isolation:isolate;overflow:hidden;border-radius:26px;
+  min-height:340px;display:grid;place-items:end center;
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 30px 70px rgba(0,0,0,.4);
+  --look-x:0px;--look-y:0px;--head-r:0deg;--head-x:0px;--head-y:0px}
+.ml-stadium{position:absolute;inset:0;z-index:0;overflow:hidden}
+.ml-sky{position:absolute;inset:0;transition:opacity 1.1s ease,background 1.1s ease}
+.ml-mascot-scene[data-scene="dia"] .ml-sky{
+  background:linear-gradient(180deg,#5db9f5 0%,#a8dcff 45%,#e8f7ff 72%,#bfe8c8 100%)}
+.ml-mascot-scene[data-scene="por-do-sol"] .ml-sky{
+  background:linear-gradient(180deg,#2b1b4d 0%,#7a2e5e 34%,#e85d3d 58%,#ffb347 76%,#ffd98a 100%)}
+.ml-mascot-scene[data-scene="noite"] .ml-sky{
+  background:linear-gradient(180deg,#030712 0%,#0a1530 45%,#12294d 75%,#0d2a1c 100%)}
+.ml-sun{position:absolute;width:92px;height:92px;border-radius:50%;left:12%;top:9%;
+  background:radial-gradient(circle,#fff8d6,#ffd94d 58%,rgba(255,217,77,0) 72%);
+  transition:transform 1.2s cubic-bezier(.22,1,.36,1),opacity .8s}
+.ml-mascot-scene[data-scene="por-do-sol"] .ml-sun{transform:translate(150%,150%) scale(1.35);
+  background:radial-gradient(circle,#fff1c9,#ff8c42 55%,rgba(255,140,66,0) 72%)}
+.ml-mascot-scene[data-scene="noite"] .ml-sun{transform:translate(190%,240%) scale(.8);opacity:0}
+.ml-stars{position:absolute;inset:0;opacity:0;transition:opacity 1s .25s;
+  background-image:radial-gradient(2px 2px at 12% 18%,#fff,transparent),
+  radial-gradient(1.6px 1.6px at 32% 8%,#fff,transparent),
+  radial-gradient(2px 2px at 55% 22%,#fff,transparent),
+  radial-gradient(1.5px 1.5px at 72% 10%,#fff,transparent),
+  radial-gradient(2.2px 2.2px at 88% 26%,#fff,transparent),
+  radial-gradient(1.5px 1.5px at 44% 30%,#fff,transparent),
+  radial-gradient(1.8px 1.8px at 64% 34%,#fff,transparent)}
+.ml-mascot-scene[data-scene="noite"] .ml-stars{opacity:.95}
+.ml-stands{position:absolute;left:-4%;right:-4%;bottom:21%;height:30%;
+  border-radius:50% 50% 0 0/100% 100% 0 0;transition:filter 1.1s;
+  background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.14) 0 3px,transparent 3px 13px),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.18) 0 4px,transparent 4px 18px),
+    linear-gradient(180deg,#2e7d5b,#17452f)}
+.ml-mascot-scene[data-scene="por-do-sol"] .ml-stands{filter:brightness(.72) saturate(1.25) hue-rotate(-14deg)}
+.ml-mascot-scene[data-scene="noite"] .ml-stands{filter:brightness(.42) saturate(.8)}
+.ml-flood{position:absolute;top:7%;width:16px;height:34%;z-index:2}
+.ml-flood::before{content:"";position:absolute;left:50%;top:16%;bottom:0;width:5px;
+  transform:translateX(-50%);background:linear-gradient(90deg,#5b6b62,#d7ded6,#5b6b62);border-radius:3px}
+.ml-flood-l{left:4%}.ml-flood-r{right:4%}
+.ml-flood i{position:absolute;top:0;width:15px;height:15px;border-radius:4px;background:#33413a;
+  border:2px solid rgba(255,255,255,.35);transition:background .5s,box-shadow .5s}
+.ml-flood i:nth-child(1){left:-16px}.ml-flood i:nth-child(2){left:2px}
+.ml-flood i:nth-child(3){left:-16px;top:19px}.ml-flood i:nth-child(4){left:2px;top:19px}
+.ml-mascot-scene[data-scene="noite"] .ml-flood i{background:#fffbe8;
+  box-shadow:0 0 22px 8px rgba(255,246,200,.85)}
+.ml-beams{position:absolute;inset:0;opacity:0;transition:opacity .9s .2s;pointer-events:none;
+  background:
+    conic-gradient(from 196deg at 6% 12%,transparent 0deg,rgba(255,246,200,.34) 14deg,transparent 30deg),
+    conic-gradient(from 134deg at 94% 12%,transparent 0deg,rgba(255,246,200,.34) 14deg,transparent 30deg)}
+.ml-mascot-scene[data-scene="noite"] .ml-beams{opacity:1}
+.ml-pitch{position:absolute;left:-12%;right:-12%;bottom:-16%;height:44%;
+  border-radius:50% 50% 0 0/100% 100% 0 0;transition:filter 1.1s;
+  background:
+    radial-gradient(ellipse 46% 62% at 50% 88%,transparent 62%,rgba(255,255,255,.75) 63%,rgba(255,255,255,.75) 65%,transparent 66%),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.10) 0 54px,transparent 54px 108px),
+    linear-gradient(180deg,#2fae5f,#14663a)}
+.ml-mascot-scene[data-scene="por-do-sol"] .ml-pitch{filter:brightness(.8) saturate(1.2) hue-rotate(-10deg)}
+.ml-mascot-scene[data-scene="noite"] .ml-pitch{filter:brightness(.78) saturate(1.15)}
+/* mascote */
+.ml-mascot{position:relative;z-index:3;width:min(58%,270px);margin-bottom:2%;
+  animation:ml-mascot-bob 3.6s ease-in-out infinite;pointer-events:none}
+.ml-mascot-svg{width:100%;height:auto;display:block;
+  filter:drop-shadow(0 22px 26px rgba(0,0,0,.35))}
+.ml-mascot-shadow{fill:rgba(0,0,0,.28)}
+.ml-head{transform-origin:160px 118px;
+  transform:translate(var(--head-x),var(--head-y)) rotate(var(--head-r))}
+.ml-pupils{transform:translate(var(--look-x),var(--look-y))}
+.ml-eyes{transform-origin:160px 90px;animation:ml-blink 4.8s infinite}
+.ml-arm-right{transform-origin:216px 168px;animation:ml-wave 3.6s ease-in-out infinite}
+@keyframes ml-mascot-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes ml-wave{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-7deg)}}
+@keyframes ml-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+/* botão de cenário */
+.ml-scene-btn{position:absolute;z-index:5;right:14px;bottom:14px;min-height:44px;
+  border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:10px 18px;cursor:pointer;
+  font:inherit;font-weight:800;font-size:14.5px;color:#0b1f15;
+  background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(255,255,255,.82));
+  box-shadow:0 14px 30px rgba(0,0,0,.35);backdrop-filter:blur(8px);
+  transition:transform .3s cubic-bezier(.22,1,.36,1),box-shadow .3s}
+.ml-scene-btn:hover{transform:translateY(-2px) scale(1.03)}
+.ml-scene-btn:active{transform:scale(.97)}
+.ml-scene-btn:focus-visible{outline:3px solid #f2c14e;outline-offset:2px}
+/* transição cinematográfica: letterbox fecha/abre + varredura de luz */
+.ml-letterbox{position:absolute;left:0;right:0;height:0;background:#000;z-index:6;pointer-events:none}
+.ml-letterbox-top{top:0}.ml-letterbox-bottom{bottom:0}
+.ml-sweep{position:absolute;inset:-20% -60%;z-index:6;pointer-events:none;opacity:0;
+  background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.55) 50%,transparent 58%)}
+.ml-scene-cut .ml-letterbox{animation:ml-letterbox 1.15s cubic-bezier(.22,1,.36,1) both}
+.ml-scene-cut .ml-sweep{animation:ml-sweep 1.15s cubic-bezier(.22,1,.36,1) both}
+.ml-scene-cut .ml-mascot{animation:ml-mascot-cut 1.15s cubic-bezier(.22,1,.36,1) both}
+@keyframes ml-letterbox{0%{height:0}28%,62%{height:11%}100%{height:0}}
+@keyframes ml-sweep{0%{opacity:0;transform:translateX(-55%)}25%{opacity:1}
+  100%{opacity:0;transform:translateX(55%)}}
+@keyframes ml-mascot-cut{0%{transform:scale(1)}30%{transform:scale(1.07) translateY(-6px)}
+  100%{transform:scale(1)}}
+/* encaixes: abertura/login da plataforma e hero de vendas */
+.ml-intro .ml-mascot-scene,.ml-stage .ml-mascot-scene{
+  width:min(92vw,560px);min-height:300px;margin:0 auto 18px}
+.hero .ml-mascot-scene{min-height:380px;margin-top:28px}
+@media(max-width:640px){
+  .ml-mascot-scene{min-height:300px;border-radius:22px}
+  .ml-mascot{width:min(66%,230px)}
+  .ml-scene-btn{right:10px;bottom:10px;font-size:13.5px;padding:9px 14px}
+  .hero .ml-mascot-scene{min-height:320px}}
+@media(prefers-reduced-motion:reduce){
+  .ml-mascot,.ml-arm-right,.ml-eyes{animation:none!important}
+  .ml-sky,.ml-sun,.ml-stars,.ml-stands,.ml-pitch,.ml-beams,.ml-flood i{transition:none!important}
+  .ml-scene-cut .ml-letterbox,.ml-scene-cut .ml-sweep,.ml-scene-cut .ml-mascot{animation:none!important}}
+@media print{.ml-mascot-scene{display:none!important}}
