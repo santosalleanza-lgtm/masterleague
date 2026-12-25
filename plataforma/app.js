@@ -164,7 +164,7 @@
     orgClientId: sessionStorage.getItem('pc-org-client') || '',
     orgTab: 'competicoes',      // competicoes | equipes | escolas | jogos | documentos | carteirinhas | atletas
     orgCompId: '',
-    orgCategory: '',
+    orgCategory: '', orgTeamCategory: '',
     editCompId: '', editTeamId: '', editSchoolId: '', editMatchId: '', editPlayerId: '',
     liveMatchId: '', quickType: 'gol',
     docFilterStatus: '', docFilterType: '', docFilterTeam: '', docSearch: '',
@@ -179,7 +179,8 @@
     s = s || {};
     Object.keys(base).forEach(function (k) { base[k] = Array.isArray(s[k]) ? s[k] : []; });
     // Compat: seed/estados antigos guardavam o código da equipe em `code`.
-    base.teams.forEach(function (t) { if (!t.accessCode && t.code) t.accessCode = t.code; });
+    base.teams.forEach(function (t) { if (!t.accessCode && t.code) t.accessCode = t.code; if (t.activeInCompetition == null) t.activeInCompetition = t.status !== 'desistente'; });
+    base.players.forEach(function (pl) { if (!pl.birth && pl.birthDate) pl.birth = pl.birthDate; });
     // Capa de exemplo da Liga Prime para estados salvos antes do coverPhoto.
     base.competitions.forEach(function (c) {
       if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
@@ -275,6 +276,19 @@
     }
     return cats;
   }
+  function teamActive(t) { return window.MLEligibility ? window.MLEligibility.teamActive(t) : !!t && t.activeInCompetition !== false; }
+  function ageIssue(player, comp) { return window.MLEligibility ? window.MLEligibility.ageIssue(player, comp || byId(state.competitions, player && player.competitionId)) : null; }
+  function ageBlocked(player, comp) { return window.MLEligibility ? window.MLEligibility.ageBlocked(player, comp || byId(state.competitions, player && player.competitionId)) : false; }
+  function ageAlertHTML(player, comp, orgActions) {
+    var issue = ageIssue(player, comp);
+    if (!issue) return '';
+    if (player.ageExceptionApproved) return '<div class="age-alert exception">' + esc(issue.message) +
+      ' <strong>Exceção aprovada pelo organizador.</strong>' +
+      (orgActions ? ' <button type="button" class="btn small-btn" data-action="age-exception-revoke" data-id="' + esc(player.id) + '">Revogar exceção</button>' : '') + '</div>';
+    return '<div class="age-alert" role="alert">' + esc(issue.message) +
+      ' <strong>Inscrição em alerta e carteirinha bloqueada</strong> até corrigir a categoria/nascimento ou o organizador aprovar exceção.' +
+      (orgActions ? ' <button type="button" class="btn small-btn primary" data-action="age-exception-approve" data-id="' + esc(player.id) + '">Aprovar exceção</button>' : '') + '</div>';
+  }
   function teamName(id) { var t = byId(state.teams, id); return t ? t.name : 'Equipe'; }
   function teamLogo(team) {
     if (!team || team.logoMode === 'gerado') return '';
@@ -316,7 +330,7 @@
      Inclui parcial de jogo ao vivo (marcado com •). */
   function standings(compId, category) {
     var rows = {};
-    compTeams(compId, category).forEach(function (t) {
+    compTeams(compId, category).filter(teamActive).forEach(function (t) {
       rows[t.id] = { team: t, pts: 0, played: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0, yellow: 0, red: 0, live: false };
     });
     state.matches.forEach(function (m) {
@@ -385,7 +399,7 @@
     return 'faltando';
   }
   function cardEligible(player) {
-    return !!(player && player.photo &&
+    return !!(player && !ageBlocked(player) && player.photo &&
       docStatus(player.id, 'frente') === 'aprovado' &&
       docStatus(player.id, 'verso') === 'aprovado');
   }
@@ -889,6 +903,8 @@
       '<div class="field"><label>Modalidade</label><input name="modality" type="text" value="' + esc(c.modality || '') + '" placeholder="Ex.: Futsal"></div>' +
       '<div class="field full"><label>Categorias (separadas por vírgula)</label><input name="categories" type="text" value="' +
         esc((c.categories || []).join(', ')) + '" placeholder="Ex.: Sub-9, Sub-11, Sub-13"></div>' +
+      '<div class="field"><label>Data de início</label><input name="startDate" type="date" value="' + esc(String(c.startDate || '').slice(0, 10)) + '"></div>' +
+      '<div class="field"><label>Ano da competição (regra de idade)</label><input name="seasonYear" type="number" min="2000" max="2100" value="' + esc(c.seasonYear || '') + '" placeholder="Padrão: ano do início"></div>' +
       '<div class="field"><label>Local</label><input name="venue" type="text" value="' + esc(c.venue || '') + '" placeholder="Quadra / ginásio"></div>' +
       '<div class="field"><label>Formato</label><select name="format">' +
         ['Todos contra todos', 'Todos contra todos + mata-mata', 'Grupos + mata-mata', 'Mata-mata', 'Pontos corridos'].map(function (f) {
@@ -931,11 +947,18 @@
   function teamLink(team) {
     return location.origin + location.pathname + '?elenco=' + encodeURIComponent(team.accessCode || '');
   }
+  function teamCodeText(team) {
+    return 'Olá! Código do elenco da equipe ' + team.name + (team.category ? ' (' + team.category + ')' : '') +
+      ' na MasterLeague: ' + team.accessCode + '\nLink direto: ' + teamLink(team);
+  }
   function orgTeamsHTML(client, comp) {
-    var teams = compTeams(comp.id);
+    var allTeams = compTeams(comp.id);
+    var catsAll = compCategories(comp);
+    if (catsAll.length && catsAll.indexOf(ui.orgTeamCategory) < 0) ui.orgTeamCategory = catsAll[0];
+    var teams = ui.orgTeamCategory ? allTeams.filter(function (t) { return t.category === ui.orgTeamCategory; }) : allTeams;
     var schools = state.schools.filter(function (s) { return s.clientId === client.id; });
-    var editing = byId(teams, ui.editTeamId);
-    var t = editing || {};
+    var editing = byId(allTeams, ui.editTeamId);
+    var t = editing || { category: ui.orgTeamCategory || '' };
     var cats = compCategories(comp);
     var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar equipe' : '➕ Nova equipe') + '</h2>' +
       '<form data-form="team-save"><input type="hidden" name="id" value="' + esc(t.id || '') + '">' +
@@ -966,14 +989,23 @@
       '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar equipe' : 'Criar equipe e gerar código') + '</button>' +
       (editing ? '<button class="btn ghost" type="button" data-action="team-edit-cancel">Cancelar</button>' : '') +
       '</div></form></div>';
-    html += '<h2>Equipes de ' + esc(comp.name) + ' (' + teams.length + ')</h2>';
+    html += '<h2>Gerenciamento por categoria</h2><div class="category-menu" role="group" aria-label="Categorias da competição">' +
+      catsAll.map(function (cat) {
+        var list = allTeams.filter(function (t) { return t.category === cat; });
+        var activeCount = list.filter(teamActive).length;
+        return '<button type="button" class="category-menu-item' + (ui.orgTeamCategory === cat ? ' active' : '') +
+          '" data-action="org-team-category" data-category="' + esc(cat) + '" aria-current="' + (ui.orgTeamCategory === cat) + '">' +
+          '<strong>' + esc(cat) + '</strong><span>' + list.length + ' escola(s)/equipe(s) · ' + activeCount + ' ativa(s)</span></button>';
+      }).join('') + '</div>';
+    html += '<h2>' + esc(ui.orgTeamCategory || 'Equipes') + ' — escolas e equipes (' + teams.length + ')</h2>';
     if (!teams.length) html += '<div class="card empty">Nenhuma equipe ainda. Crie a primeira acima.</div>';
     html += teams.map(function (team) {
       var players = state.players.filter(function (p) { return p.teamId === team.id; }).length;
-      return '<div class="card"><h3 style="margin-top:0">' +
+      return '<div class="card team-manage-card' + (teamActive(team) ? '' : ' is-inactive') + '"><h3 style="margin-top:0">' +
         crestHTML(team, 'crest-sm') + esc(team.name) + ' ' +
         '<span class="badge">' + esc(team.category || 'Sem categoria') + '</span> ' +
-        (team.rosterOpen === false ? '<span class="badge bad">Elenco fechado</span>' : '<span class="badge ok">Elenco aberto</span>') + '</h3>' +
+        (team.rosterOpen === false ? '<span class="badge bad">Elenco fechado</span>' : '<span class="badge ok">Elenco aberto</span>') + ' ' +
+        (teamActive(team) ? '<span class="badge ok">✅ Ativa na competição</span>' : '<span class="badge bad">⛔ Inativa na competição</span>') + '</h3>' +
         '<p class="small muted">' + players + ' atleta(s) cadastrado(s)' +
         (team.schoolId && byId(state.schools, team.schoolId) ? ' · ' + esc(byId(state.schools, team.schoolId).name) : '') + '</p>' +
         '<p class="small" style="margin-bottom:4px">Código do elenco (envie para a equipe):</p>' +
@@ -981,6 +1013,10 @@
         '<p class="small muted" style="word-break:break-all">Link direto: ' + esc(teamLink(team)) + '</p>' +
         '<div class="btn-row">' +
         '<button type="button" class="btn small-btn" data-action="team-copy" data-id="' + esc(team.id) + '">📋 Copiar código + link</button>' +
+        '<a class="btn small-btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(teamCodeText(team)) + '">💬 Enviar código no WhatsApp</a>' +
+        '<button type="button" class="btn small-btn" data-action="team-share-code" data-id="' + esc(team.id) + '">📤 Compartilhar código</button>' +
+        '<button type="button" class="btn small-btn' + (teamActive(team) ? ' danger' : ' primary') + '" data-action="team-toggle-active" data-id="' + esc(team.id) + '">' +
+          (teamActive(team) ? 'Desativar na competição' : 'Ativar na competição') + '</button>' +
         '<button type="button" class="btn small-btn" data-action="team-toggle-roster" data-id="' + esc(team.id) + '">' +
           (team.rosterOpen === false ? 'Abrir elenco' : 'Fechar elenco') + '</button>' +
         '<button type="button" class="btn small-btn" data-action="team-regen" data-id="' + esc(team.id) + '">Novo código</button>' +
@@ -1089,8 +1125,8 @@
               return '<option' + (m.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>'
             : '<input name="category" type="text" value="' + esc(m.category || '') + '">') + '</div>' +
         '<div class="field"><label>Rodada</label><input name="round" type="number" min="1" value="' + esc(m.round || '') + '"></div>' +
-        '<div class="field"><label>Mandante <span class="req">*</span></label><select name="homeId" required>' + teamOptions(teams, m.homeId) + '</select></div>' +
-        '<div class="field"><label>Visitante <span class="req">*</span></label><select name="awayId" required>' + teamOptions(teams, m.awayId || (teams[1] && teams[1].id)) + '</select></div>' +
+         '<div class="field"><label>Mandante <span class="req">*</span></label><select name="homeId" required>' + teamOptions(teams.filter(function(t){return teamActive(t)||t.id===m.homeId;}), m.homeId) + '</select></div>' +
+        '<div class="field"><label>Visitante <span class="req">*</span></label><select name="awayId" required>' + teamOptions(teams.filter(function(t){return teamActive(t)||t.id===m.awayId;}), m.awayId || ((teams.filter(teamActive)[1]||{}).id)) + '</select></div>' +
         '<div class="field"><label>Data e hora</label><input name="date" type="datetime-local" value="' + esc(String(m.date || '').slice(0, 16)) + '"></div>' +
         '<div class="field"><label>Local</label><input name="venue" type="text" value="' + esc(m.venue || comp.venue || '') + '"></div>' +
         '<div class="field"><label>Duração (min)</label><input name="durationMin" type="number" min="1" max="200" value="' + esc(m.durationMin || 40) + '"></div>' +
@@ -1227,7 +1263,7 @@
   }
   function playerRowHTML(p, opts) {
     opts = opts || {};
-    return '<div class="person">' +
+    return '<div class="person' + (ageBlocked(p, opts.comp) ? ' age-blocked' : ageIssue(p, opts.comp) ? ' age-exception' : '') + '">' +
       (p.photo ? '<img class="avatar" src="' + esc(p.photo) + '" alt="">' : '<div class="avatar placeholder">🧑</div>') +
       '<div class="person-info"><strong>' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.name) +
       (p.nickname ? ' <span class="muted">(' + esc(p.nickname) + ')</span>' : '') + '</strong>' +
@@ -1236,7 +1272,7 @@
         .filter(Boolean).map(esc).join(' · ') + '</span><br>' +
       '<span class="small">Foto ' + (p.photo ? docBadge('aprovado') : docBadge('faltando')) +
       ' Frente ' + docBadge(docStatus(p.id, 'frente')) + ' Verso ' + docBadge(docStatus(p.id, 'verso')) +
-      (cardEligible(p) ? ' <span class="badge ok">🎫 Carteirinha liberada</span>' : '') + '</span>' +
+      (cardEligible(p) ? ' <span class="badge ok">🎫 Carteirinha liberada</span>' : ageBlocked(p, opts.comp) ? ' <span class="badge bad">🎫 Carteirinha bloqueada por idade</span>' : '') + '</span>' + ageAlertHTML(p, opts.comp, opts.orgActions) +
       (opts.lineupControl
         ? '<div class="btn-row">' + [['titular', 'Titular'], ['reserva', 'Reserva'], ['definir', 'A definir']].map(function (l) {
             return '<button type="button" class="btn small-btn' + ((p.lineup || 'definir') === l[0] ? ' primary' : '') +
@@ -1266,7 +1302,7 @@
       (players.length ? players.slice().sort(function (a, b) {
           return teamName(a.teamId).localeCompare(teamName(b.teamId), 'pt-BR') ||
             String(a.name).localeCompare(String(b.name), 'pt-BR');
-        }).map(function (p) { return playerRowHTML(p, { full: true, actions: true, editAction: 'org-player-edit' }); }).join('')
+        }).map(function (p) { return playerRowHTML(p, { full: true, actions: true, editAction: 'org-player-edit', comp: comp, orgActions: true }); }).join('')
         : '<div class="empty">Nenhum atleta cadastrado nesta competição.</div>') + '</div>';
     return html;
   }
@@ -1300,14 +1336,14 @@
     if (!filtered.length) return html + '<div class="card empty">Nenhum documento neste filtro.</div>';
     html += '<div class="grid">' + filtered.map(function (d) {
       var player = byId(state.players, d.playerId);
-      return '<div class="card">' +
+      return '<div class="card' + (player && ageBlocked(player, comp) ? ' age-blocked-card' : '') + '">' +
         '<h3 style="margin-top:0">' + esc(player ? player.name : 'Atleta removido') + ' ' + docBadge(d.status) + '</h3>' +
         '<p class="muted small">' + esc(teamName(d.teamId)) + ' · ' +
           esc({ frente: 'Identidade — frente', verso: 'Identidade — verso', outro: 'Outro documento' }[d.type] || d.type) +
           (player && player.category ? ' · ' + esc(player.category) : '') + '</p>' +
         (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener"><img class="doc-img" src="' + esc(d.url) + '" alt="Documento enviado"></a>'
                : '<div class="empty">Sem imagem</div>') +
-        (d.note ? '<p class="small">📝 Observação: ' + esc(d.note) + '</p>' : '') +
+        (player ? ageAlertHTML(player, comp, true) : '') + (d.note ? '<p class="small">📝 Observação: ' + esc(d.note) + '</p>' : '') +
         '<form data-form="doc-review"><input type="hidden" name="id" value="' + esc(d.id) + '">' +
         '<div class="field" style="margin-top:10px"><label>Observação</label>' +
         '<input name="note" type="text" value="' + esc(d.note || '') + '" placeholder="Ex.: foto cortada, reenviar"></div>' +
@@ -1330,7 +1366,7 @@
       '<button type="button" class="btn primary" data-action="print-cards"' + (eligible.length ? '' : ' disabled') +
       '>🖨️ Imprimir folha de carteirinhas</button>' +
       (waiting.length ? '<h3>Aguardando liberação</h3>' + waiting.map(function (p) {
-          return '<p class="small" style="margin:4px 0">• ' + esc(p.name) + ' (' + esc(teamName(p.teamId)) + ') — foto ' +
+          return '<p class="small' + (ageBlocked(p, comp) ? ' age-waiting' : '') + '" style="margin:4px 0">• ' + esc(p.name) + ' (' + esc(teamName(p.teamId)) + ') — ' + (ageBlocked(p, comp) ? '⚠️ idade acima da categoria, carteirinha bloqueada · ' : '') + 'foto ' +
             (p.photo ? 'ok' : 'faltando') + ', frente ' + docStatus(p.id, 'frente') + ', verso ' + docStatus(p.id, 'verso') + '</p>';
         }).join('') : '') + '</div>';
     html += '<div class="print-area"><div class="card"><h2 class="no-print" style="margin-top:0">Folha para impressão</h2>' +
@@ -1405,7 +1441,7 @@
           }).map(function (p) {
             return playerRowHTML(p, {
               full: true, actions: team.rosterOpen !== false, editAction: 'team-player-edit',
-              lineupControl: team.rosterOpen !== false
+              lineupControl: team.rosterOpen !== false, comp: comp
             });
           }).join('')
           : '<div class="empty">Nenhum atleta ainda. Adicione o primeiro acima.</div>') + '</div>';
@@ -1538,6 +1574,7 @@
         player.nickname = String(data.get('nickname') || '').trim();
         player.birth = birth;
         player.document = document_;
+        if (existing && (existing.birth !== birth || existing.category !== category)) { player.ageExceptionApproved = false; player.ageExceptionNote = ''; }
         player.category = category;
         player.number = data.get('number') === '' ? '' : Number(data.get('number'));
         player.position = String(data.get('position') || '');
@@ -1553,7 +1590,7 @@
           });
         });
         ui.editPlayerId = ''; ui.teamEditPlayerId = '';
-      }, existing ? 'Atleta atualizado ✅' : 'Atleta adicionado ✅');
+      }, ageBlocked({ birth: birth, category: category, ageExceptionApproved: existing && existing.ageExceptionApproved }, comp) ? '⚠️ Atleta salvo com ALERTA DE IDADE: acima da categoria e carteirinha bloqueada.' : existing ? 'Atleta atualizado ✅' : 'Atleta adicionado ✅');
     }).catch(function (err) {
       console.error(err);
       toast('Não consegui enviar os arquivos. Tente de novo.');
@@ -1737,6 +1774,7 @@
       case 'public-category': ui.publicCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'public-tab': ui.publicTab = el.getAttribute('data-tab'); render(); break;
       case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
+      case 'org-team-category': ui.orgTeamCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
       case 'go-visitor': clearTimeout(introTimer); ui.view='publico'; if(!applyHashRoute())location.hash='#/competicoes'; render(); break;
@@ -1817,10 +1855,40 @@
         mutate(function () { t3.accessCode = genTeamCode(state); }, 'Novo código gerado: ' + t3.accessCode);
         break;
       }
+      case 'team-toggle-active': {
+        var tActive = byId(state.teams, id);
+        if (!client || !tActive || tActive.clientId !== client.id) return;
+        mutate(function () {
+          tActive.activeInCompetition = !teamActive(tActive);
+          if (tActive.activeInCompetition && tActive.status === 'desistente') tActive.status = 'confirmada';
+        }, teamActive(tActive) ? 'Equipe ativada na competição ✅' : 'Equipe inativa: fora da tabela e de jogos novos ⛔');
+        break;
+      }
+      case 'team-share-code': {
+        var tShare = byId(state.teams, id);
+        if (!tShare) return;
+        var shareText = teamCodeText(tShare);
+        if (navigator.share) navigator.share({ title: 'Código do elenco MasterLeague', text: shareText, url: teamLink(tShare) }).catch(function(){});
+        else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shareText).then(function(){ toast('Código copiado para enviar 📋'); });
+        else prompt('Copie o código e o link:', shareText);
+        break;
+      }
+      case 'age-exception-approve':
+      case 'age-exception-revoke': {
+        var pAge = byId(state.players, id);
+        if (!client || !pAge || pAge.clientId !== client.id) return;
+        var approve = action === 'age-exception-approve';
+        if (approve && !confirm('Aprovar exceção de idade para ' + pAge.name + '? A carteirinha poderá ser liberada se os documentos estiverem aprovados.')) return;
+        mutate(function () {
+          pAge.ageExceptionApproved = approve;
+          pAge.ageExceptionNote = approve ? 'Aprovada pelo organizador em ' + new Date().toLocaleDateString('pt-BR') : '';
+        }, approve ? 'Exceção de idade aprovada ✅' : 'Exceção de idade revogada ⚠️');
+        break;
+      }
       case 'team-copy': {
         var t4 = byId(state.teams, id);
         if (!t4) return;
-        var text = 'Código do elenco da equipe ' + t4.name + ': ' + t4.accessCode + '\nLink direto: ' + teamLink(t4);
+        var text = teamCodeText(t4);
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(function () { toast('Código + link copiados 📋'); },
             function () { prompt('Copie o código e o link:', text); });
@@ -1993,6 +2061,8 @@
         comp.modality = String(data.get('modality') || '').trim();
         comp.categories = String(data.get('categories') || '').split(',')
           .map(function (c) { return c.trim(); }).filter(Boolean);
+        comp.startDate = String(data.get('startDate') || '');
+        comp.seasonYear = data.get('seasonYear') === '' ? '' : Number(data.get('seasonYear'));
         comp.venue = String(data.get('venue') || '').trim();
         comp.format = String(data.get('format') || '');
         comp.slots = data.get('slots') === '' ? '' : Number(data.get('slots'));
@@ -2035,6 +2105,8 @@
             team2.category = String(data.get('category') || '').trim();
             team2.schoolId = schoolId;
             team2.status = String(data.get('status') || 'confirmada');
+            if (team2.activeInCompetition == null) team2.activeInCompetition = team2.status !== 'desistente';
+            if (team2.status === 'desistente') team2.activeInCompetition = false;
             team2.rosterOpen = !!data.get('rosterOpen');
             team2.logoMode = String(data.get('logoMode') || 'auto');
             if (logoUrl) team2.logo = logoUrl;
@@ -2085,8 +2157,8 @@
         var category = String(data.get('category') || '');
         var legs = Number(data.get('legs')) === 2 ? 2 : 1;
         var venue = String(data.get('venue') || '').trim();
-        var teams = compTeams(comp3.id, category);
-        if (teams.length < 2) { toast('Cadastre pelo menos 2 equipes nesta categoria.'); return; }
+        var teams = compTeams(comp3.id, category).filter(teamActive);
+        if (teams.length < 2) { toast('Cadastre/ative pelo menos 2 equipes nesta categoria.'); return; }
         var existingMatches = state.matches.filter(function (m) {
           return m.competitionId === comp3.id && (m.category || '') === category;
         });
@@ -2118,6 +2190,12 @@
         if (!comp4 || comp4.clientId !== client.id) return;
         var homeId = String(data.get('homeId') || ''), awayId = String(data.get('awayId') || '');
         if (!homeId || !awayId || homeId === awayId) { toast('Escolha duas equipes diferentes.'); return; }
+        var homeTeamNew = byId(state.teams, homeId), awayTeamNew = byId(state.teams, awayId);
+        var existingMatchCheck = byId(state.matches, String(data.get('id') || ''));
+        if ((!teamActive(homeTeamNew) && !(existingMatchCheck && existingMatchCheck.homeId === homeId)) ||
+            (!teamActive(awayTeamNew) && !(existingMatchCheck && existingMatchCheck.awayId === awayId))) {
+          toast('Equipe inativa não entra em jogo novo. Ative a equipe na categoria.'); return;
+        }
         var existingMatch = byId(state.matches, String(data.get('id') || ''));
         if (existingMatch && existingMatch.clientId !== client.id) return;
         mutate(function () {

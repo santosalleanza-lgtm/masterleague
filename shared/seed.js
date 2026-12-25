@@ -72,7 +72,7 @@
         format: 'Pontos corridos (3ª edição)',
         fee: 0,
         slots: 9,
-        status: 'em_andamento',
+        startDate: '2026-12-20', seasonYear: 2026, status: 'em_andamento',
         public: true,
         // Foto de capa de exemplo enviada pelo Aimoré (fundo fraco dos cards;
         // organizador troca/remove no formulário da competição).
@@ -88,7 +88,7 @@
         format: 'Pontos corridos',
         fee: 150,
         slots: 14,
-        startDate: '2027-03-06',
+        startDate: '2027-03-06', seasonYear: 2027,
         status: 'inscricoes',
         public: true
       }
@@ -129,7 +129,7 @@
         accessCode: 'EQUIPE-DEMO-' + String(i + 1).padStart(2, '0'),
         coach: '',
         contact: '',
-        logoUrl: '',
+        logoUrl: '', activeInCompetition: true,
         public: true
       });
     });
@@ -156,7 +156,7 @@
         clientId: 'admin', competitionId: COMP_TACA, schoolId: schoolId,
         name: def.name, category: def.category,
         accessCode: 'EQUIPE-TACA-' + String(i + 1).padStart(2, '0'),
-        coach: '', contact: '', logoUrl: '', logoMode: 'gerado', public: true
+        coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true, public: true
       });
     });
 
