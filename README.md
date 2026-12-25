@@ -75,9 +75,15 @@ cada cliente e tem **Desvincular conta** para ele criar outra.
 No **modo demo**, os dados ficam no `localStorage` do navegador
 (chave `pc_state_v2`) e nascem do seed: cliente **Liga Prime** (Robert
 Almeida, venda paga), competição SUB9/SUB11/SUB15 na
-Quadra Stochero (Alvorada/RS) com 9 equipes públicas, e a **Taça João Weren**
+Quadra Stochero (Alvorada/RS) com 9 equipes públicas; a **Taça João Weren**
 na Quadra Mayer com **simulação de 4 grupos + mata-mata** por categoria
-(SUB9/SUB11; equipes de simulação marcadas com selo na tela). O campo
+(SUB9/SUB11; equipes de simulação marcadas com selo na tela); e a
+**Liga Extremo Sul — Futsal Metropolitano 2026** (SUB17, organizador
+Marco Antonio Silva Anacleto, @ligaextremosul), com as 11 equipes públicas
+nomeadas, escolas/escudos generalizados e códigos de elenco de 6 caracteres
+ocultos no gerenciamento. Estados antigos ganham esse cadastro por migração
+idempotente ao abrir a plataforma ou a Gestão, sem duplicar registros nem
+sobrescrever edições. O campo
 **Organograma** (visitante e organizador) mostra os grupos com tabela e
 jogos e a chave das quartas/semifinais/final com placeholder **1º A**,
 **Vencedor QF1**… até classificar. O organizador gera o mesmo formato em

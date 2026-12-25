@@ -377,6 +377,7 @@
        'matches', 'events', 'payments'].forEach(function (col) {
         if (!Array.isArray(state[col])) state[col] = [];
       });
+      if (window.PCLigaExtremoSul) window.PCLigaExtremoSul.ensure(state);
       salvar('Backup importado.');
     }).catch(function (e) {
       toast('Erro ao importar: ' + (e && e.message ? e.message : e), true);
@@ -390,7 +391,13 @@
     $('painel').hidden = false;
     window.PCStore.load().then(function (s) {
       state = s;
-      if (!Array.isArray(state.accounts)) state.accounts = [];
+      ['clients', 'accounts', 'competitions', 'teams', 'schools', 'players', 'documents',
+       'matches', 'events', 'payments'].forEach(function (col) {
+        if (!Array.isArray(state[col])) state[col] = [];
+      });
+      // Estado antigo: cadastra Liga Extremo Sul para a Gestão gerar a
+      // ativação do organizador sem precisar abrir a plataforma antes.
+      if (window.PCLigaExtremoSul) window.PCLigaExtremoSul.ensure(state);
       render();
     }).catch(function (e) {
       toast('Erro ao carregar dados: ' + (e && e.message ? e.message : e), true);

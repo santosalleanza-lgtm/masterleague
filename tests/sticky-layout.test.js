@@ -25,7 +25,7 @@ assert.match(themes, /scroll-margin-top:calc\(var\(--ml-topbar-height\) \+ var\(
 assert.match(themes, /@media\(max-width:480px\)\{[\s\S]*?--ml-main-nav-height:78px/,
   'mobile reserva a altura real do menu em duas linhas');
 assert.ok(!themes.includes('top:53px'), 'offset antigo e impreciso foi removido');
-assert.ok(platform.includes('shared/themes.css?v=20261225082743'), 'themes.css versionado');
-assert.ok(platform.includes('shared/premium.css?v=20261225082743'), 'premium.css versionado');
+assert.ok(platform.includes('shared/themes.css?v=20261225083146'), 'themes.css versionado');
+assert.ok(platform.includes('shared/premium.css?v=20261225083146'), 'premium.css versionado');
 
 console.log('sticky-layout.test.js OK');

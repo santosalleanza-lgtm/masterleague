@@ -40,6 +40,252 @@
       .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
+  /* Liga Extremo Sul — cadastro público solicitado pelo Aimoré.
+     Somente as 11 equipes nomeadas entram; nenhuma 12ª é inventada.
+     O helper também migra estados antigos sem duplicar registros nem
+     sobrescrever edições já feitas pelo organizador/gestão. */
+  var LIGA_EXTREMO_SUL = {
+    clientId: 'cliente-liga-extremo-sul',
+    competitionId: 'comp-liga-extremo-sul-sub17-2026',
+    clientName: 'Liga Extremo Sul',
+    responsible: 'Marco Antonio Silva Anacleto',
+    contact: '@ligaextremosul',
+    competitionName: 'Liga Extremo Sul — Futsal Metropolitano 2026',
+    category: 'SUB17',
+    teamNames: [
+      'B.S.F.C.',
+      'Sport Club Black Show',
+      'Escolinha Barcelona Para Todos',
+      'Cia da Criança',
+      'Escolinha Craque Rock Gol',
+      'Defensor Futsal',
+      'Escola de Futebol Gol de Craque',
+      'Lokomotiv Viamão',
+      'PJ Football Club',
+      'Santa Fé',
+      'São Vicente Gravataí'
+    ]
+  };
+
+  function normalizedKey(value) {
+    return slug(value || '');
+  }
+  function normalizedCode(value) {
+    return String(value || '').trim().toUpperCase().replace(/\s+/g, '');
+  }
+  function ensureLigaExtremoSul(state) {
+    state = state || {};
+    ['clients', 'competitions', 'teams', 'schools'].forEach(function (key) {
+      if (!Array.isArray(state[key])) state[key] = [];
+    });
+
+    var client = state.clients.filter(function (c) {
+      return c && c.id === LIGA_EXTREMO_SUL.clientId;
+    })[0] || state.clients.filter(function (c) {
+      return c && normalizedCode(c.contact) === normalizedCode(LIGA_EXTREMO_SUL.contact);
+    })[0] || state.clients.filter(function (c) {
+      return c && normalizedKey(c.name) === normalizedKey(LIGA_EXTREMO_SUL.clientName) &&
+        normalizedKey(c.responsible) === normalizedKey(LIGA_EXTREMO_SUL.responsible);
+    })[0];
+
+    var competition = state.competitions.filter(function (c) {
+      return c && c.id === LIGA_EXTREMO_SUL.competitionId;
+    })[0] || state.competitions.filter(function (c) {
+      return c && normalizedKey(c.name) === normalizedKey(LIGA_EXTREMO_SUL.competitionName) &&
+        (!c.clientId || c.clientId === 'admin' || (client && c.clientId === client.id));
+    })[0];
+
+    /* Se a migração já rodou e a competição foi excluída depois, respeita a
+       exclusão. Num estado anterior a este cadastro, ainda não há marcador. */
+    if (!competition && client && client.ligaExtremoSulSeeded) return state;
+
+    if (!client) {
+      client = {
+        id: LIGA_EXTREMO_SUL.clientId,
+        name: LIGA_EXTREMO_SUL.clientName,
+        responsible: LIGA_EXTREMO_SUL.responsible,
+        contact: LIGA_EXTREMO_SUL.contact,
+        active: true,
+        // Sem inventar venda/código: a Gestão gera e entrega a ativação.
+        accessCode: '',
+        salePaid: false,
+        maintenancePaid: false,
+        maintenanceDue: '',
+        notes: 'Cadastro público da Liga Extremo Sul. Código de ativação do organizador a gerar/entregar na Gestão.',
+        authUid: '',
+        ligaExtremoSulSeeded: true
+      };
+      state.clients.push(client);
+    } else {
+      if (!client.name) client.name = LIGA_EXTREMO_SUL.clientName;
+      if (!client.responsible) client.responsible = LIGA_EXTREMO_SUL.responsible;
+      if (!client.contact) client.contact = LIGA_EXTREMO_SUL.contact;
+      client.ligaExtremoSulSeeded = true;
+    }
+
+    if (!competition) {
+      competition = {
+        id: LIGA_EXTREMO_SUL.competitionId,
+        clientId: client.id,
+        name: LIGA_EXTREMO_SUL.competitionName,
+        organizerName: LIGA_EXTREMO_SUL.responsible,
+        organizerContact: LIGA_EXTREMO_SUL.contact,
+        modality: 'Futsal',
+        categories: [LIGA_EXTREMO_SUL.category],
+        venue: '',
+        format: '',
+        fee: '',
+        slots: LIGA_EXTREMO_SUL.teamNames.length,
+        maxPlayersPerTeam: 15,
+        startDate: '',
+        seasonYear: 2026,
+        status: 'inscricoes',
+        public: true,
+        ligaExtremoSulSeeded: true
+      };
+      state.competitions.push(competition);
+    } else {
+      if (!competition.clientId || competition.clientId === 'admin') competition.clientId = client.id;
+      if (!competition.name) competition.name = LIGA_EXTREMO_SUL.competitionName;
+      if (!competition.organizerName) competition.organizerName = LIGA_EXTREMO_SUL.responsible;
+      if (!competition.organizerContact) competition.organizerContact = LIGA_EXTREMO_SUL.contact;
+      if (!competition.modality) competition.modality = 'Futsal';
+      if (!Array.isArray(competition.categories)) competition.categories = [];
+      if (competition.categories.indexOf(LIGA_EXTREMO_SUL.category) < 0) {
+        competition.categories.push(LIGA_EXTREMO_SUL.category);
+      }
+      if (!(Number(competition.slots) >= 1)) competition.slots = LIGA_EXTREMO_SUL.teamNames.length;
+      if (!(Number(competition.maxPlayersPerTeam) >= 1)) competition.maxPlayersPerTeam = 15;
+      if (!competition.seasonYear) competition.seasonYear = 2026;
+      if (!competition.status) competition.status = 'inscricoes';
+      if (competition.public == null) competition.public = true;
+      competition.ligaExtremoSulSeeded = true;
+    }
+
+    var usedCodes = {};
+    state.teams.forEach(function (team) {
+      if (!team) return;
+      [team.accessCode || team.code].concat(team.legacyAccessCodes || []).forEach(function (code) {
+        var normalized = normalizedCode(code);
+        if (normalized) usedCodes[normalized] = team;
+      });
+    });
+    function uniqueTeamCode(preferred, team) {
+      var wanted = normalizedCode(preferred);
+      if (/^[A-Z0-9]{6}$/.test(wanted) && (!usedCodes[wanted] || usedCodes[wanted] === team)) {
+        usedCodes[wanted] = team;
+        return wanted;
+      }
+      var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      var seedText = String(team.id || team.name || wanted);
+      var hash = 2166136261;
+      for (var i = 0; i < seedText.length; i++) {
+        hash ^= seedText.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      for (var attempt = 0; attempt < 1000; attempt++) {
+        var n = (hash + attempt * 2654435761) >>> 0;
+        var code = '';
+        for (var j = 0; j < 6; j++) {
+          code += alphabet[n % alphabet.length];
+          n = Math.floor(n / alphabet.length) + attempt + j;
+        }
+        if (!usedCodes[code] || usedCodes[code] === team) {
+          usedCodes[code] = team;
+          return code;
+        }
+      }
+      return wanted;
+    }
+
+    LIGA_EXTREMO_SUL.teamNames.forEach(function (name, index) {
+      var teamSlug = slug(name);
+      var schoolId = 'escola-' + teamSlug + '-liga-extremo-sul';
+      var teamId = 'equipe-' + teamSlug + '-liga-extremo-sul-sub17';
+      var school = state.schools.filter(function (s) { return s && s.id === schoolId; })[0] ||
+        state.schools.filter(function (s) {
+          return s && s.clientId === client.id && normalizedKey(s.name) === normalizedKey(name);
+        })[0];
+      if (!school) {
+        school = {
+          id: schoolId,
+          clientId: client.id,
+          name: name,
+          contact: '',
+          logoUrl: '',
+          logoMode: 'gerado'
+        };
+        state.schools.push(school);
+      } else {
+        if (!school.clientId) school.clientId = client.id;
+        if (!school.name) school.name = name;
+        if (!school.logoMode && !school.logo && !school.logoUrl) school.logoMode = 'gerado';
+      }
+
+      var team = state.teams.filter(function (t) { return t && t.id === teamId; })[0] ||
+        state.teams.filter(function (t) {
+          return t && t.competitionId === competition.id &&
+            normalizedKey(t.name) === normalizedKey(name) &&
+            normalizedKey(t.category) === normalizedKey(LIGA_EXTREMO_SUL.category);
+        })[0];
+      var preferredCode = 'MLES' + String(index + 1).padStart(2, '0');
+      if (!team) {
+        team = {
+          id: teamId,
+          clientId: client.id,
+          competitionId: competition.id,
+          schoolId: school.id,
+          name: name,
+          category: LIGA_EXTREMO_SUL.category,
+          accessCode: '',
+          legacyAccessCodes: [],
+          coach: '',
+          contact: '',
+          logoUrl: '',
+          logoMode: 'gerado',
+          activeInCompetition: true,
+          rosterOpen: true,
+          public: true
+        };
+        state.teams.push(team);
+      } else {
+        if (!team.clientId) team.clientId = client.id;
+        if (!team.competitionId) team.competitionId = competition.id;
+        if (!team.schoolId || !state.schools.some(function (s) { return s && s.id === team.schoolId; })) {
+          team.schoolId = school.id;
+        }
+        if (!team.name) team.name = name;
+        if (!team.category) team.category = LIGA_EXTREMO_SUL.category;
+        if (!team.logoMode && !team.logo && !team.logoUrl) team.logoMode = 'gerado';
+        if (team.activeInCompetition == null) team.activeInCompetition = true;
+        if (team.rosterOpen == null) team.rosterOpen = true;
+        if (team.public == null) team.public = true;
+      }
+
+      var currentCode = normalizedCode(team.accessCode || team.code);
+      team.legacyAccessCodes = Array.isArray(team.legacyAccessCodes) ? team.legacyAccessCodes : [];
+      if (!/^[A-Z0-9]{6}$/.test(currentCode) || (usedCodes[currentCode] && usedCodes[currentCode] !== team)) {
+        if (currentCode && team.legacyAccessCodes.indexOf(currentCode) < 0) {
+          team.legacyAccessCodes.push(currentCode);
+        }
+        team.accessCode = uniqueTeamCode(preferredCode, team);
+      } else {
+        team.accessCode = currentCode;
+        usedCodes[currentCode] = team;
+      }
+      delete team.code;
+    });
+
+    return state;
+  }
+
+  window.PCLigaExtremoSul = {
+    clientId: LIGA_EXTREMO_SUL.clientId,
+    competitionId: LIGA_EXTREMO_SUL.competitionId,
+    teamNames: LIGA_EXTREMO_SUL.teamNames.slice(),
+    ensure: ensureLigaExtremoSul
+  };
+
   window.PCSeed = function PCSeed() {
     var LIGA = 'cliente-liga-prime';
     var COMP_LIGA = 'comp-liga-prime-demo';
@@ -173,6 +419,15 @@
         coach: '', contact: '', logoUrl: '', logoMode: 'gerado', activeInCompetition: true,
         simulated: !!def.simulated, public: true
       });
+    });
+
+    // Liga Extremo Sul SUB17: 11 equipes públicas nomeadas, escolas com
+    // escudo generalizado e códigos curtos de elenco (ocultos na interface).
+    ensureLigaExtremoSul({
+      clients: clients,
+      competitions: competitions,
+      teams: teams,
+      schools: schools
     });
 
     // ---- Atletas e documentos FICTÍCIOS (demo) ----

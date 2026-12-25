@@ -316,6 +316,10 @@
         taca.groupsSimulationSeeded = true;
       }
     }
+    // Liga Extremo Sul SUB17: estados salvos antes do cadastro ganham
+    // cliente, competição, escolas e as 11 equipes nomeadas, sem duplicar
+    // nem sobrescrever edições/códigos já existentes.
+    if (window.PCLigaExtremoSul) window.PCLigaExtremoSul.ensure(base);
     // Bug "Equipe removida": seed antigo usava homeTeamId/awayTeamId e a tela
     // lia homeId/awayId. Migra os campos e descarta jogo órfão (equipe que
     // não existe mais nunca aparece jogando), junto com os lances dele.
@@ -680,7 +684,10 @@
     return '<div class="hero comp-hero' + (comp.coverPhoto ? ' has-cover' : '') + '"' + coverStyle(comp) + '>' +
       crestWallHTML(comp.id) + '<div class="hero-content"><h1>' + esc(comp.name) + '</h1>' +
       '<p>' + [comp.modality, comp.venue ? '📍 ' + comp.venue : '', comp.format,
-        comp.slots ? comp.slots + ' vagas' : '', client ? 'Organização: ' + client.name : '']
+        comp.slots ? comp.slots + ' vagas' : '',
+        comp.organizerName
+          ? 'Organização: ' + comp.organizerName + (comp.organizerContact ? ' (' + comp.organizerContact + ')' : '')
+          : client ? 'Organização: ' + client.name : '']
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
       (compCategories(comp).length ? '<p>Categorias: ' + compCategories(comp).map(esc).join(' · ') + '</p>' : '') +
       heroCrestsHTML(comp.id) + (menuHTML || '') + '</div></div>';
@@ -1109,7 +1116,7 @@
     var visible = comps.filter(function(c){
       if(!q)return true;
       var teams=compTeams(c.id).map(function(t){return t.name}).join(' ');
-      return (c.name+' '+(c.modality||'')+' '+(c.venue||'')+' '+compCategories(c).join(' ')+' '+teams).toLowerCase().indexOf(q)>=0;
+      return (c.name+' '+(c.modality||'')+' '+(c.venue||'')+' '+(c.organizerName||'')+' '+(c.organizerContact||'')+' '+compCategories(c).join(' ')+' '+teams).toLowerCase().indexOf(q)>=0;
     });
     var html = '<div class="hero stadium-hero">' + (comps[0]?crestWallHTML(comps[0].id):'') +
       '<div class="hero-content"><p class="ml-kicker">● MasterLeague ao vivo</p><h1>🏆 Competições</h1>' +
