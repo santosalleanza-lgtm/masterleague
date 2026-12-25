@@ -1,0 +1,270 @@
+/*
+ * shared/seed.js — Estado inicial de demonstração da Plataforma de Competições.
+ *
+ * Expõe: window.PCSeed() -> state (objeto novo a cada chamada)
+ *
+ * Formato do estado (contrato entre plataforma/, gestao/ e shared/store.js):
+ * {
+ *   clients:      [{ id, name, responsible, contact, active, accessCode,
+ *                    salePaid, maintenancePaid, maintenanceDue, notes, authUid? }],
+ *   competitions: [{ id, clientId, name, modality, categories[], venue, format,
+ *                    fee, slots, status, public }],
+ *   teams:        [{ id, clientId, competitionId, schoolId, name, category,
+ *                    code, coach, contact, logoUrl, public }],
+ *   schools:      [{ id, clientId, name, contact, logoUrl }],
+ *   players:      [{ id, clientId, competitionId, teamId, name, birthDate,
+ *                    document, category, position, number, photoUrl, demo }],
+ *   documents:    [{ id, clientId, competitionId, teamId, playerId, type,
+ *                    status, url, demo }],
+ *   matches:      [{ id, clientId, competitionId, category, round, date, time,
+ *                    venue, homeTeamId, awayTeamId, homeScore, awayScore,
+ *                    status, public }],
+ *   events:       [{ id, clientId, competitionId, matchId, teamId, playerId,
+ *                    playerName, type, minute, public }],
+ *   payments:     [{ id, clientId, type: 'venda'|'manutencao', amount,
+ *                    paidAt, due }]
+ * }
+ *
+ * ATENÇÃO: atletas, documentos, jogos e eventos abaixo são FICTÍCIOS (demo: true
+ * onde aplicável), criados só para tabela e artilharia funcionarem na demonstração.
+ * Nenhum dado real de menor de idade entra neste arquivo.
+ */
+(function () {
+  'use strict';
+
+  function slug(s) {
+    return String(s)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+
+  window.PCSeed = function PCSeed() {
+    var LIGA = 'cliente-liga-prime';
+    var COMP_LIGA = 'comp-liga-prime-demo';
+    var COMP_TACA = 'comp-taca-joao-weren';
+
+    var clients = [
+      {
+        id: LIGA,
+        name: 'Liga Prime',
+        responsible: 'Robert Almeida e Nunes',
+        contact: '@liga_primeoficial',
+        active: true,
+        accessCode: 'ORG-DEMO-2026',
+        salePaid: false,
+        maintenancePaid: false,
+        maintenanceDue: '',
+        notes: 'Cliente de demonstração. Venda de R$ 299 ainda pendente no seed.',
+        authUid: ''
+      }
+    ];
+
+    var competitions = [
+      {
+        id: COMP_LIGA,
+        clientId: LIGA,
+        name: 'Liga Prime — demonstração',
+        modality: 'Futsal',
+        categories: ['SUB9', 'SUB11', 'SUB15'],
+        venue: 'Quadra Stochero — Alvorada/RS',
+        format: 'Pontos corridos (3ª edição)',
+        fee: 0,
+        slots: 9,
+        status: 'em_andamento',
+        public: true
+      },
+      {
+        id: COMP_TACA,
+        clientId: 'admin',
+        name: 'Taça João Weren',
+        modality: 'Futsal',
+        categories: ['SUB9', 'SUB11'],
+        venue: 'Quadra Mayer — Alvorada/RS',
+        format: 'A definir',
+        fee: 0,
+        slots: 0,
+        status: 'inscricoes',
+        public: true
+      }
+    ];
+
+    // 9 equipes públicas da Liga Prime (3 por categoria na demonstração).
+    var teamDefs = [
+      { name: 'Caracas', category: 'SUB9' },
+      { name: 'Arecuja', category: 'SUB9' },
+      { name: 'Atlético Baixada', category: 'SUB9' },
+      { name: 'Projeto Porto Novo', category: 'SUB11' },
+      { name: 'AFCA', category: 'SUB11' },
+      { name: 'Scuola Calcio Roma', category: 'SUB11' },
+      { name: 'Alleanza', category: 'SUB15' },
+      { name: 'Seja Livre 2023', category: 'SUB15' },
+      { name: 'AGEC', category: 'SUB15' }
+    ];
+
+    var schools = [];
+    var teams = [];
+    teamDefs.forEach(function (def, i) {
+      var schoolId = 'escola-' + slug(def.name);
+      schools.push({
+        id: schoolId,
+        clientId: LIGA,
+        name: def.name,
+        contact: '',
+        logoUrl: ''
+      });
+      teams.push({
+        id: 'equipe-' + slug(def.name) + '-' + slug(def.category),
+        clientId: LIGA,
+        competitionId: COMP_LIGA,
+        schoolId: schoolId,
+        name: def.name,
+        category: def.category,
+        // Código de elenco de demonstração (trocar em produção; ver README).
+        code: 'EQUIPE-DEMO-' + String(i + 1).padStart(2, '0'),
+        coach: '',
+        contact: '',
+        logoUrl: '',
+        public: true
+      });
+    });
+
+    // Taça João Weren (clientId 'admin'): equipe Alleanza.
+    schools.push({
+      id: 'escola-alleanza-taca',
+      clientId: 'admin',
+      name: 'Alleanza',
+      contact: '',
+      logoUrl: ''
+    });
+    teams.push({
+      id: 'equipe-alleanza-taca-sub11',
+      clientId: 'admin',
+      competitionId: COMP_TACA,
+      schoolId: 'escola-alleanza-taca',
+      name: 'Alleanza',
+      category: 'SUB11',
+      code: 'EQUIPE-DEMO-TACA',
+      coach: '',
+      contact: '',
+      logoUrl: '',
+      public: true
+    });
+
+    // ---- Atletas e documentos FICTÍCIOS (demo) ----
+    var firstNames = ['Arthur', 'Bernardo', 'Caio', 'Davi', 'Enzo', 'Felipe', 'Gabriel', 'Heitor', 'Igor', 'João'];
+    var lastNames = ['Demo', 'Exemplo', 'Fictício', 'Teste', 'Amostra'];
+    var positions = ['Goleiro', 'Fixo', 'Ala', 'Ala', 'Pivô'];
+    var players = [];
+    var documents = [];
+
+    teams
+      .filter(function (t) { return t.competitionId === COMP_LIGA; })
+      .forEach(function (team, ti) {
+        for (var p = 0; p < 5; p++) {
+          var pid = 'atleta-demo-' + (ti + 1) + '-' + (p + 1);
+          players.push({
+            id: pid,
+            clientId: LIGA,
+            competitionId: COMP_LIGA,
+            teamId: team.id,
+            name: firstNames[(ti + p) % firstNames.length] + ' ' + lastNames[p % lastNames.length] + ' (demo)',
+            birthDate: '',
+            document: 'DEMO-' + (ti + 1) + '-' + (p + 1),
+            category: team.category,
+            position: positions[p],
+            number: p + 1,
+            photoUrl: '',
+            demo: true
+          });
+          documents.push({
+            id: 'doc-demo-' + (ti + 1) + '-' + (p + 1),
+            clientId: LIGA,
+            competitionId: COMP_LIGA,
+            teamId: team.id,
+            playerId: pid,
+            type: 'documento_ficticio',
+            status: 'aprovado',
+            url: '',
+            demo: true
+          });
+        }
+      });
+
+    // ---- Jogos e eventos FICTÍCIOS (demo), coerentes entre si ----
+    // Por categoria: turno único entre as 3 equipes. Os 2 primeiros jogos de
+    // cada categoria já aconteceram (placar + gols lançados); o 3º está agendado.
+    var matches = [];
+    var events = [];
+    var goalPlan = [
+      { home: 3, away: 1 },
+      { home: 2, away: 2 }
+    ];
+
+    ['SUB9', 'SUB11', 'SUB15'].forEach(function (cat, ci) {
+      var catTeams = teams.filter(function (t) {
+        return t.competitionId === COMP_LIGA && t.category === cat;
+      });
+      var pairs = [[0, 1], [2, 0], [1, 2]];
+      pairs.forEach(function (pair, mi) {
+        var home = catTeams[pair[0]];
+        var away = catTeams[pair[1]];
+        var finished = mi < 2;
+        var matchId = 'jogo-demo-' + slug(cat) + '-' + (mi + 1);
+        matches.push({
+          id: matchId,
+          clientId: LIGA,
+          competitionId: COMP_LIGA,
+          category: cat,
+          round: mi + 1,
+          date: finished ? '2026-03-0' + (7 + ci) : '2026-03-14',
+          time: ['09:00', '10:00', '11:00'][mi],
+          venue: 'Quadra Stochero — Alvorada/RS',
+          homeTeamId: home.id,
+          awayTeamId: away.id,
+          homeScore: finished ? goalPlan[mi].home : null,
+          awayScore: finished ? goalPlan[mi].away : null,
+          status: finished ? 'encerrado' : 'agendado',
+          public: true,
+          demo: true
+        });
+
+        if (finished) {
+          [['home', home, goalPlan[mi].home], ['away', away, goalPlan[mi].away]].forEach(function (side) {
+            var team = side[1];
+            var goals = side[2];
+            var teamPlayers = players.filter(function (pl) { return pl.teamId === team.id; });
+            for (var g = 0; g < goals; g++) {
+              // Artilharia demo: concentra gols no pivô (índice 4) e num ala (2).
+              var scorer = teamPlayers[g % 2 === 0 ? 4 : 2];
+              events.push({
+                id: 'evento-demo-' + matchId + '-' + side[0] + '-' + (g + 1),
+                clientId: LIGA,
+                competitionId: COMP_LIGA,
+                matchId: matchId,
+                teamId: team.id,
+                playerId: scorer.id,
+                playerName: scorer.name,
+                type: 'gol',
+                minute: 5 + g * 7,
+                public: true,
+                demo: true
+              });
+            }
+          });
+        }
+      });
+    });
+
+    return {
+      clients: clients,
+      competitions: competitions,
+      teams: teams,
+      schools: schools,
+      players: players,
+      documents: documents,
+      matches: matches,
+      events: events,
+      payments: []
+    };
+  };
+})();

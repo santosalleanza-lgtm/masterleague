@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// ============================================================================
+// Plataforma de Competições — regras do Firestore
+//
+// Quem é quem:
+//  - ADMIN (Aimoré/MKT Prosp): usuário do Firebase Auth com custom claim
+//    admin == true. Pode tudo, em todas as coleções.
+//  - ORGANIZADOR (cliente): usuário autenticado cujo UID está gravado em
+//    clients/{clientId}.authUid. Só acessa documentos com o clientId dele.
+//  - PÚBLICO (sem login): só LÊ competitions, matches, teams e events que
+//    estejam marcados public == true (tabela, jogos e artilharia).
+//    players e documents NUNCA são públicos (dados e documentos de atletas,
+//    muitos menores de idade).
+//
+// LIMITAÇÃO IMPORTANTE — código de acesso não é autenticação:
+// o código do organizador (ORG-XXXX-XXXX-XXXX) e o código de elenco das
+// equipes funcionam como "senha compartilhada" na demonstração. Com estas
+// regras, quem só tem o código (sem login no Firebase Auth) NÃO consegue ler
+// nem gravar nada além do conteúdo público — ou seja, em produção o fluxo
+// por código precisa de um servidor no meio. Caminho recomendado:
+// Cloud Functions que (1) recebem o código, (2) validam no servidor com
+// rate limit, e (3) devolvem um custom token do Firebase Auth com claims
+// (ex.: clientId, teamId, role) para o app usar; as regras passam então a
+// conferir request.auth.token.clientId. Nunca libere leitura de clients
+// para o público só para "conferir o código" no navegador: isso exporia os
+// códigos de todos os clientes.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // O cliente (organizador) dono de um clientId, pelo campo authUid.
+    function clientDoc(clientId) {
+      return get(/databases/$(database)/documents/clients/$(clientId)).data;
+    }
+    function isOwner(clientId) {
+      return request.auth != null
+        && clientId is string
+        && exists(/databases/$(database)/documents/clients/$(clientId))
+        && clientDoc(clientId).authUid == request.auth.uid;
+    }
+
+    // Cliente travado (active == false) não opera: organizador só grava se
+    // o cadastro dele estiver ativo. (Leitura dos próprios dados continua.)
+    function ownerIsActive(clientId) {
+      return isOwner(clientId) && clientDoc(clientId).active == true;
+    }
+
+    // ---- clients: cadastro comercial, só admin mexe ----
+    match /clients/{clientId} {
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.authUid == request.auth.uid);
+      // Organizador pode atualizar dados de contato/observações, mas nunca
+      // active, accessCode, salePaid, maintenancePaid, maintenanceDue, authUid.
+      allow update: if isAdmin()
+        || (request.auth != null
+            && resource.data.authUid == request.auth.uid
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['active', 'accessCode', 'salePaid', 'maintenancePaid',
+                          'maintenanceDue', 'authUid']));
+      allow create, delete: if isAdmin();
+    }
+
+    // ---- competitions: público lê as públicas; dono (ativo) gerencia ----
+    match /competitions/{id} {
+      allow read: if isAdmin() || resource.data.public == true
+        || isOwner(resource.data.clientId);
+      allow create: if isAdmin()
+        || (ownerIsActive(request.resource.data.clientId));
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    // ---- teams / matches / events: mesmo padrão (leitura pública) ----
+    match /teams/{id} {
+      allow read: if isAdmin() || resource.data.public == true
+        || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    match /matches/{id} {
+      allow read: if isAdmin() || resource.data.public == true
+        || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    // events = gols/cartões. playerName é desnormalizado para a artilharia
+    // pública funcionar sem expor a coleção players.
+    match /events/{id} {
+      allow read: if isAdmin() || resource.data.public == true
+        || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    // ---- schools: só admin/dono (não é conteúdo público) ----
+    match /schools/{id} {
+      allow read: if isAdmin() || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    // ---- players / documents: NUNCA públicos, só admin/dono ----
+    match /players/{id} {
+      allow read: if isAdmin() || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    match /documents/{id} {
+      allow read: if isAdmin() || isOwner(resource.data.clientId);
+      allow create: if isAdmin() || ownerIsActive(request.resource.data.clientId);
+      allow update: if isAdmin()
+        || (ownerIsActive(resource.data.clientId)
+            && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
+    }
+
+    // ---- payments: financeiro da MKT Prosp; dono só lê os dele ----
+    match /payments/{id} {
+      allow read: if isAdmin() || isOwner(resource.data.clientId);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Qualquer outra coleção: negado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

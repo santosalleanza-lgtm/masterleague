@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="arena-neon">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Plataforma de Competições MKT Prosp — tabela, jogos, artilharia, elencos e carteirinhas.">
+<title>Plataforma de Competições · MKT Prosp</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar no-print">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">mp</span>
+    <div class="brand-text">
+      <strong>Plataforma de Competições</strong>
+      <small>MKT Prosp</small>
+    </div>
+  </div>
+  <label class="theme-picker">
+    <span>Ambiente</span>
+    <select id="themeSelect" aria-label="Escolher ambiente visual">
+      <option value="arena-neon">Arena Neon</option>
+      <option value="noite-final">Noite de Final</option>
+      <option value="quadra-classica">Quadra Clássica</option>
+      <option value="por-do-sol">Pôr do Sol</option>
+      <option value="oceano">Oceano</option>
+      <option value="rosa-choque">Rosa Choque</option>
+    </select>
+  </label>
+</header>
+
+<nav class="main-nav no-print" aria-label="Áreas da plataforma">
+  <button type="button" data-nav="publico" class="nav-btn">🏆 Público</button>
+  <button type="button" data-nav="organizador" class="nav-btn">🗂️ Organizador</button>
+  <button type="button" data-nav="equipe" class="nav-btn">👕 Minha equipe</button>
+</nav>
+
+<main id="app" class="app" aria-live="polite">
+  <div class="card loading-card">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Carregando competições…</p>
+  </div>
+</main>
+
+<footer class="footer no-print">
+  <small>Plataforma de Competições · MKT Prosp — tabela, jogos ao vivo, artilharia e elencos em um só lugar.</small>
+</footer>
+
+<div id="toast" class="toast no-print" role="status" aria-live="polite" hidden></div>
+
+<!-- Firebase compat 10.12.2 -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<!-- Configuração compartilhada (opcional: sem ela, o app roda em modo demo) -->
+<script src="../shared/firebase-config.js" onerror="window.__pcSemFirebaseConfig=true"></script>
+<script src="../shared/seed.js" onerror="window.__pcSemSeed=true"></script>
+<script src="../shared/store.js" onerror="window.__pcSemStore=true"></script>
+<script src="app.js"></script>
+</body>
+</html>

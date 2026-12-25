@@ -1,0 +1,1572 @@
+/* Plataforma de Competições MKT Prosp — app estático (sem preço no app).
+   Contrato compartilhado (../shared/): window.PCSeed() e
+   window.PCStore = { mode, load():Promise<state>, save(state):Promise, upload(path,file):Promise<url> }.
+   Se shared/ ainda não existir, usa um fallback demo local para o app não quebrar. */
+(function () {
+  'use strict';
+
+  /* ================= Fallbacks do contrato compartilhado ================= */
+  var EMPTY = function () {
+    return { clients: [], competitions: [], teams: [], schools: [], players: [], documents: [], matches: [], events: [], payments: [] };
+  };
+  if (typeof window.PCSeed !== 'function') {
+    window.PCSeed = function () { return EMPTY(); };
+  }
+  if (!window.PCStore || typeof window.PCStore.load !== 'function') {
+    window.PCStore = {
+      mode: 'demo',
+      load: function () {
+        try {
+          var raw = localStorage.getItem('pc-state-demo');
+          if (raw) return Promise.resolve(JSON.parse(raw));
+        } catch (e) { /* segue para o seed */ }
+        return Promise.resolve(window.PCSeed());
+      },
+      save: function (state) {
+        try { localStorage.setItem('pc-state-demo', JSON.stringify(state)); } catch (e) { /* sem espaço: ignora */ }
+        return Promise.resolve();
+      },
+      upload: function (path, file) { return fileToDataURL(file); }
+    };
+  }
+
+  /* ================= Utilidades ================= */
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function uid(prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+  }
+  function byId(list, id) { return (list || []).filter(function (x) { return x && x.id === id; })[0] || null; }
+  function normCode(v) { return String(v || '').trim().toUpperCase().replace(/\s+/g, ''); }
+  function genTeamCode(state) {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    function block() {
+      var s = '';
+      for (var i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
+      return s;
+    }
+    var code;
+    do { code = block() + '-' + block() + '-' + block(); }
+    while (state.teams.some(function (t) { return normCode(t.accessCode) === code; }));
+    return code;
+  }
+  function fmtDate(v) {
+    if (!v) return 'Data a definir';
+    var d = new Date(v.length <= 10 ? v + 'T12:00:00' : v);
+    if (isNaN(d)) return String(v);
+    return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  function fmtBirth(v) {
+    if (!v) return '—';
+    var p = String(v).slice(0, 10).split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : String(v);
+  }
+  function birthMonthYear(v) {
+    if (!v) return '—';
+    var p = String(v).slice(0, 10).split('-');
+    return p.length === 3 ? p[1] + '/' + p[0] : '—';
+  }
+  function validCPF(value) {
+    var cpf = String(value || '').replace(/\D/g, '');
+    if (cpf.length !== 11) return false;
+    if (/^(\d)\1{10}$/.test(cpf)) return false;
+    function digit(len) {
+      var sum = 0;
+      for (var i = 0; i < len; i++) sum += parseInt(cpf[i], 10) * (len + 1 - i);
+      var d = (sum * 10) % 11;
+      return d === 10 ? 0 : d;
+    }
+    return digit(9) === parseInt(cpf[9], 10) && digit(10) === parseInt(cpf[10], 10);
+  }
+  /* Documento obrigatório; se tiver 11 dígitos, precisa ser CPF válido. */
+  function documentError(value) {
+    var doc = String(value || '').trim();
+    if (!doc) return 'Informe o RG ou CPF do atleta.';
+    var digits = doc.replace(/\D/g, '');
+    if (digits.length === 11 && !validCPF(digits)) return 'O CPF informado não é válido. Confira os números.';
+    return '';
+  }
+  function fileToDataURL(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+  function uploadFile(path, file) {
+    if (!file) return Promise.resolve('');
+    if (window.PCStore && typeof window.PCStore.upload === 'function') {
+      return Promise.resolve(window.PCStore.upload(path, file)).catch(function () { return fileToDataURL(file); });
+    }
+    return fileToDataURL(file);
+  }
+  function safeName(name) { return String(name || 'arquivo').replace(/[^\w.\-]+/g, '_'); }
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 4200);
+  }
+
+  /* ================= Estado e sessão ================= */
+  var state = EMPTY();
+  var ui = {
+    view: 'publico',            // publico | organizador | equipe
+    publicCompId: '',
+    publicCategory: '',
+    publicTab: 'tabela',        // tabela | jogos | artilharia
+    orgClientId: sessionStorage.getItem('pc-org-client') || '',
+    orgTab: 'competicoes',      // competicoes | equipes | escolas | jogos | documentos | carteirinhas | atletas
+    orgCompId: '',
+    orgCategory: '',
+    editCompId: '', editTeamId: '', editSchoolId: '', editMatchId: '', editPlayerId: '',
+    liveMatchId: '',
+    docFilterStatus: '', docFilterType: '', docFilterTeam: '', docSearch: '',
+    teamCode: '',
+    teamTab: 'elenco',          // elenco | escalacao | tabela | artilharia | outras
+    teamEditPlayerId: '',
+    lockedClientName: ''
+  };
+
+  function normalize(s) {
+    var base = EMPTY();
+    s = s || {};
+    Object.keys(base).forEach(function (k) { base[k] = Array.isArray(s[k]) ? s[k] : []; });
+    return base;
+  }
+  function save() {
+    return Promise.resolve(window.PCStore.save(state)).catch(function (err) {
+      console.error('PCStore.save', err);
+      toast('Não consegui salvar agora. Confira a conexão e tente de novo.');
+    });
+  }
+  function mutate(fn, msg) {
+    fn();
+    return save().then(function () { render(); if (msg) toast(msg); });
+  }
+
+  /* ================= Consultas derivadas ================= */
+  function clientCompetitions(clientId) {
+    return state.competitions.filter(function (c) { return c.clientId === clientId; });
+  }
+  function compTeams(compId, category) {
+    return state.teams.filter(function (t) {
+      return t.competitionId === compId && (!category || t.category === category);
+    });
+  }
+  function compCategories(comp) {
+    if (!comp) return [];
+    var cats = Array.isArray(comp.categories) ? comp.categories.filter(Boolean) : [];
+    if (!cats.length) {
+      compTeams(comp.id).forEach(function (t) { if (t.category && cats.indexOf(t.category) < 0) cats.push(t.category); });
+    }
+    return cats;
+  }
+  function teamName(id) { var t = byId(state.teams, id); return t ? t.name : 'Equipe removida'; }
+  function teamLogo(team) {
+    if (!team) return '';
+    if (team.logo) return team.logo;
+    var school = team.schoolId ? byId(state.schools, team.schoolId) : null;
+    return school && school.logo ? school.logo : '';
+  }
+  function playerName(id) { var p = byId(state.players, id); return p ? (p.nickname || p.name) : 'Atleta removido'; }
+
+  /* Classificação: 3/1/0, vitórias, SG, GP, menos vermelhos, menos amarelos.
+     Inclui parcial de jogo ao vivo (marcado com •). */
+  function standings(compId, category) {
+    var rows = {};
+    compTeams(compId, category).forEach(function (t) {
+      rows[t.id] = { team: t, pts: 0, played: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0, yellow: 0, red: 0, live: false };
+    });
+    state.matches.forEach(function (m) {
+      if (m.competitionId !== compId) return;
+      if (category && m.category && m.category !== category) return;
+      if (m.status !== 'encerrado' && m.status !== 'ao-vivo') return;
+      var home = rows[m.homeId], away = rows[m.awayId];
+      if (!home || !away) return;
+      var hs = Number(m.homeScore) || 0, as = Number(m.awayScore) || 0;
+      home.played++; away.played++;
+      home.gf += hs; home.ga += as; away.gf += as; away.ga += hs;
+      if (m.status === 'ao-vivo') { home.live = true; away.live = true; }
+      if (hs > as) { home.wins++; home.pts += 3; away.losses++; }
+      else if (hs < as) { away.wins++; away.pts += 3; home.losses++; }
+      else { home.draws++; away.draws++; home.pts++; away.pts++; }
+    });
+    state.events.forEach(function (e) {
+      if (e.competitionId !== compId) return;
+      var row = rows[e.teamId];
+      if (!row) return;
+      if (e.type === 'amarelo') row.yellow++;
+      if (e.type === 'vermelho') row.red++;
+    });
+    return Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) {
+      return b.pts - a.pts || b.wins - a.wins || (b.gf - b.ga) - (a.gf - a.ga) ||
+        b.gf - a.gf || a.red - b.red || a.yellow - b.yellow ||
+        String(a.team.name).localeCompare(String(b.team.name), 'pt-BR');
+    });
+  }
+  function scorers(compId, category) {
+    var map = {};
+    state.events.forEach(function (e) {
+      if (e.competitionId !== compId || e.type !== 'gol') return;
+      var player = byId(state.players, e.playerId);
+      if (category && player && player.category && player.category !== category) return;
+      var key = e.playerId || ('sem-atleta-' + e.teamId);
+      if (!map[key]) map[key] = { player: player, teamId: e.teamId, goals: 0 };
+      map[key].goals++;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return b.goals - a.goals || playerName(a.player && a.player.id).localeCompare(playerName(b.player && b.player.id), 'pt-BR');
+    });
+  }
+  function highlights(compId, category) {
+    var table = standings(compId, category);
+    var played = table.filter(function (r) { return r.played > 0; });
+    var top = scorers(compId, category)[0] || null;
+    function best(list, cmp) { return list.slice().sort(cmp)[0] || null; }
+    return {
+      scorer: top,
+      attack: best(played, function (a, b) { return b.gf - a.gf || b.pts - a.pts; }),
+      defense: best(played, function (a, b) { return a.ga - b.ga || b.pts - a.pts; }),
+      fairPlay: best(table, function (a, b) {
+        return (a.red * 3 + a.yellow) - (b.red * 3 + b.yellow) || b.played - a.played;
+      })
+    };
+  }
+  function playerDocs(playerId) {
+    return state.documents.filter(function (d) { return d.playerId === playerId; });
+  }
+  function docStatus(playerId, type) {
+    var docs = playerDocs(playerId).filter(function (d) { return d.type === type; });
+    if (docs.some(function (d) { return d.status === 'aprovado'; })) return 'aprovado';
+    if (docs.some(function (d) { return d.status === 'pendente'; })) return 'pendente';
+    if (docs.length) return 'recusado';
+    return 'faltando';
+  }
+  function cardEligible(player) {
+    return !!(player && player.photo &&
+      docStatus(player.id, 'frente') === 'aprovado' &&
+      docStatus(player.id, 'verso') === 'aprovado');
+  }
+
+  /* ================= Peças de tela reutilizáveis ================= */
+  function statusBadge(status) {
+    if (status === 'ao-vivo') return '<span class="badge live">● AO VIVO</span>';
+    if (status === 'encerrado') return '<span class="badge">Encerrado</span>';
+    return '<span class="badge warn">Agendado</span>';
+  }
+  function docBadge(status) {
+    var map = { aprovado: ['ok', 'Aprovado'], pendente: ['warn', 'Pendente'], recusado: ['bad', 'Recusado'], faltando: ['', 'Faltando'] };
+    var m = map[status] || map.faltando;
+    return '<span class="badge ' + m[0] + '">' + m[1] + '</span>';
+  }
+  function categoryChips(comp, current, action) {
+    var cats = compCategories(comp);
+    if (!cats.length) return '';
+    var html = '<div class="chips" role="group" aria-label="Categorias">';
+    html += '<button type="button" class="chip' + (!current ? ' active' : '') + '" data-action="' + action + '" data-category="">Todas</button>';
+    cats.forEach(function (c) {
+      html += '<button type="button" class="chip' + (current === c ? ' active' : '') + '" data-action="' + action + '" data-category="' + esc(c) + '">' + esc(c) + '</button>';
+    });
+    return html + '</div>';
+  }
+  function standingsHTML(compId, category) {
+    var rows = standings(compId, category);
+    if (!rows.length) return '<div class="empty">Nenhuma equipe nesta categoria ainda.</div>';
+    var anyLive = rows.some(function (r) { return r.live; });
+    var html = '';
+    if (anyLive) html += '<div class="alert">⚽ Tem jogo <strong>ao vivo</strong>: a tabela abaixo já inclui o placar parcial (equipes marcadas com •).</div>';
+    html += '<div class="table-wrap"><table><thead><tr>' +
+      '<th>#</th><th class="team">Equipe</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th>' +
+      '<th>GP</th><th>GC</th><th>SG</th><th title="Cartões amarelos">🟨</th><th title="Cartões vermelhos">🟥</th>' +
+      '</tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      var logo = teamLogo(r.team);
+      html += '<tr' + (i === 0 ? ' class="leader"' : '') + '>' +
+        '<td><span class="pos">' + (i + 1) + '</span></td>' +
+        '<td class="team">' + (logo ? '<img class="logo-thumb" src="' + esc(logo) + '" alt="">' : '') +
+          esc(r.team.name) + (r.live ? ' <span class="badge live">• ao vivo</span>' : '') + '</td>' +
+        '<td><strong>' + r.pts + '</strong></td><td>' + r.played + '</td><td>' + r.wins + '</td>' +
+        '<td>' + r.draws + '</td><td>' + r.losses + '</td><td>' + r.gf + '</td><td>' + r.ga + '</td>' +
+        '<td>' + (r.gf - r.ga) + '</td><td>' + r.yellow + '</td><td>' + r.red + '</td></tr>';
+    });
+    return html + '</tbody></table></div>' +
+      '<p class="muted small">Critérios: pontos (vitória 3 · empate 1), vitórias, saldo de gols, gols marcados e menos cartões.</p>';
+  }
+  function eventLabel(e) {
+    var icons = { gol: '⚽ Gol', amarelo: '🟨 Amarelo', vermelho: '🟥 Vermelho', falta: '✋ Falta' };
+    return (icons[e.type] || e.type) + ' — ' + esc(playerName(e.playerId)) +
+      ' (' + esc(teamName(e.teamId)) + ')' + (e.minute != null && e.minute !== '' ? ' · ' + esc(e.minute) + "'" : '');
+  }
+  function matchesHTML(compId, category) {
+    var list = state.matches.filter(function (m) {
+      return m.competitionId === compId && (!category || !m.category || m.category === category);
+    }).sort(function (a, b) {
+      var order = { 'ao-vivo': 0, agendado: 1, encerrado: 2 };
+      return (order[a.status] - order[b.status]) ||
+        String(a.date || '9999').localeCompare(String(b.date || '9999')) ||
+        (Number(a.round) || 0) - (Number(b.round) || 0);
+    });
+    if (!list.length) return '<div class="empty">Nenhum jogo cadastrado ainda.</div>';
+    return list.map(function (m) {
+      var evs = state.events.filter(function (e) { return e.matchId === m.id; })
+        .sort(function (a, b) { return (Number(a.minute) || 0) - (Number(b.minute) || 0); });
+      var played = m.status === 'ao-vivo' || m.status === 'encerrado';
+      return '<div class="match">' +
+        '<div class="team-name">' + esc(teamName(m.homeId)) + '</div>' +
+        '<div class="score">' + (played ? (Number(m.homeScore) || 0) + ' × ' + (Number(m.awayScore) || 0) : '×') + '</div>' +
+        '<div class="team-name away">' + esc(teamName(m.awayId)) + '</div>' +
+        '<div class="meta">' + statusBadge(m.status) +
+          (m.category ? '<span class="badge">' + esc(m.category) + '</span>' : '') +
+          (m.round ? '<span>Rodada ' + esc(m.round) + '</span>' : '') +
+          '<span>' + esc(fmtDate(m.date)) + '</span>' +
+          (m.venue ? '<span>📍 ' + esc(m.venue) + '</span>' : '') + '</div>' +
+        (evs.length ? '<ul class="events-list">' + evs.map(function (e) { return '<li>' + eventLabel(e) + '</li>'; }).join('') + '</ul>' : '') +
+        '</div>';
+    }).join('');
+  }
+  function scorersHTML(compId, category) {
+    var list = scorers(compId, category);
+    if (!list.length) return '<div class="empty">Ainda não há gols registrados.</div>';
+    var html = '<div class="table-wrap"><table style="min-width:420px"><thead><tr><th>#</th><th class="team">Atleta</th><th class="team">Equipe</th><th>Gols</th></tr></thead><tbody>';
+    list.forEach(function (s, i) {
+      html += '<tr' + (i === 0 ? ' class="leader"' : '') + '><td><span class="pos">' + (i + 1) + '</span></td>' +
+        '<td class="team">' + (i === 0 ? '👟 ' : '') + esc(s.player ? (s.player.nickname || s.player.name) : 'Atleta') +
+        (s.player && s.player.number ? ' <span class="muted">nº ' + esc(s.player.number) + '</span>' : '') + '</td>' +
+        '<td class="team">' + esc(teamName(s.teamId)) + '</td><td><strong>' + s.goals + '</strong></td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+  function highlightsHTML(compId, category) {
+    var h = highlights(compId, category);
+    function card(icon, title, name, detail) {
+      return '<div class="card highlight"><span class="big" aria-hidden="true">' + icon + '</span>' +
+        '<span class="muted small">' + title + '</span><strong>' + esc(name || '—') + '</strong>' +
+        '<span class="muted small">' + esc(detail || 'Aguardando jogos') + '</span></div>';
+    }
+    return '<h2>⭐ Destaques</h2><div class="grid grid-3">' +
+      card('👟', 'Artilheiro', h.scorer ? playerName(h.scorer.player && h.scorer.player.id) : '',
+        h.scorer ? h.scorer.goals + ' gol(s) · ' + teamName(h.scorer.teamId) : '') +
+      card('🔥', 'Melhor ataque', h.attack && h.attack.team.name,
+        h.attack ? h.attack.gf + ' gol(s) marcados' : '') +
+      card('🧱', 'Melhor defesa', h.defense && h.defense.team.name,
+        h.defense ? h.defense.ga + ' gol(s) sofridos' : '') +
+      card('🤝', 'Fair play', h.fairPlay && h.fairPlay.team.name,
+        h.fairPlay ? h.fairPlay.yellow + ' amarelo(s) · ' + h.fairPlay.red + ' vermelho(s)' : '') +
+      '</div>';
+  }
+  function compHeaderHTML(comp) {
+    var client = byId(state.clients, comp.clientId);
+    return '<div class="hero"><h1>' + esc(comp.name) + '</h1>' +
+      '<p>' + [comp.modality, comp.venue ? '📍 ' + comp.venue : '', comp.format,
+        comp.slots ? comp.slots + ' vagas' : '', client ? 'Organização: ' + client.name : '']
+        .filter(Boolean).map(esc).join(' · ') + '</p>' +
+      (compCategories(comp).length ? '<p>Categorias: ' + compCategories(comp).map(esc).join(' · ') + '</p>' : '') +
+      '</div>';
+  }
+
+  /* ================= Área pública ================= */
+  function renderPublic() {
+    var comps = state.competitions.filter(function (c) { return c.public !== false; });
+    var comp = byId(comps, ui.publicCompId) || comps[0] || null;
+    if (comp) ui.publicCompId = comp.id;
+    var html = '<div class="hero"><h1>🏆 Competições</h1>' +
+      '<p>Acompanhe tabela, jogos ao vivo e artilharia. Toque em uma competição para ver os detalhes.</p></div>';
+    if (!comps.length) {
+      return html + '<div class="card empty">Nenhuma competição pública no momento. Volte em breve!</div>';
+    }
+    html += '<div class="grid">' + comps.map(function (c) {
+      var live = state.matches.some(function (m) { return m.competitionId === c.id && m.status === 'ao-vivo'; });
+      return '<button type="button" class="card comp-card" data-action="public-open" data-id="' + esc(c.id) + '">' +
+        '<h3>' + esc(c.name) + (live ? ' <span class="badge live">● AO VIVO</span>' : '') + '</h3>' +
+        '<p class="muted small" style="margin:0">' +
+        [c.modality, c.venue, compCategories(c).join(' · ')].filter(Boolean).map(esc).join(' · ') + '</p>' +
+        '<p class="small" style="margin:8px 0 0">' + compTeams(c.id).length + ' equipe(s) · ' +
+        state.matches.filter(function (m) { return m.competitionId === c.id; }).length + ' jogo(s)</p></button>';
+    }).join('') + '</div>';
+    if (!comp) return html;
+    html += compHeaderHTML(comp);
+    html += categoryChips(comp, ui.publicCategory, 'public-category');
+    html += '<div class="tabs">' +
+      [['tabela', '📊 Tabela'], ['jogos', '⚽ Jogos'], ['artilharia', '👟 Artilharia']].map(function (t) {
+        return '<button type="button" class="tab-btn' + (ui.publicTab === t[0] ? ' active' : '') +
+          '" data-action="public-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+    if (ui.publicTab === 'jogos') html += '<div class="card">' + matchesHTML(comp.id, ui.publicCategory) + '</div>';
+    else if (ui.publicTab === 'artilharia') html += '<div class="card">' + scorersHTML(comp.id, ui.publicCategory) + '</div>';
+    else html += '<div class="card">' + standingsHTML(comp.id, ui.publicCategory) + '</div>';
+    html += highlightsHTML(comp.id, ui.publicCategory);
+    return html;
+  }
+
+  /* ================= Organizador ================= */
+  function orgClient() {
+    var client = byId(state.clients, ui.orgClientId);
+    if (client && client.active === false) return null; // travado não opera
+    return client;
+  }
+  function renderOrganizer() {
+    var client = orgClient();
+    if (!client) {
+      var locked = ui.lockedClientName ||
+        (byId(state.clients, ui.orgClientId) && byId(state.clients, ui.orgClientId).active === false
+          ? byId(state.clients, ui.orgClientId).name : '');
+      return '<div class="hero"><h1>🗂️ Área do organizador</h1>' +
+        '<p>Entre com o código de acesso da sua organização para gerenciar competições, equipes, jogos e documentos.</p></div>' +
+        (locked ? '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' + esc(locked) +
+          '</strong> está inativa no momento e não pode operar a plataforma. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>' : '') +
+        '<div class="card"><form data-form="org-login">' +
+        '<div class="field"><label for="orgCode">Código de acesso <span class="req">*</span></label>' +
+        '<input id="orgCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Digite seu código" required></div>' +
+        '<button class="btn primary" type="submit" style="width:100%">Entrar</button></form></div>';
+    }
+    var comps = clientCompetitions(client.id);
+    var comp = byId(comps, ui.orgCompId) || comps[0] || null;
+    if (comp) ui.orgCompId = comp.id;
+    var tabs = [['competicoes', '🏆 Competições'], ['equipes', '👕 Equipes'], ['escolas', '🏫 Escolas'],
+      ['jogos', '⚽ Jogos e placar'], ['atletas', '🧑 Atletas'], ['documentos', '🪪 Documentos'],
+      ['carteirinhas', '🎫 Carteirinhas']];
+    var html = '<div class="hero"><h1>Olá, ' + esc(client.name) + ' 👋</h1>' +
+      '<p>' + [client.responsible ? 'Responsável: ' + client.responsible : '', client.contact]
+        .filter(Boolean).map(esc).join(' · ') + '</p>' +
+      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="org-logout">Sair</button></div></div>';
+    if (comps.length) {
+      html += '<div class="toolbar"><div class="field"><label for="orgCompSelect">Competição atual</label>' +
+        '<select id="orgCompSelect" data-change="org-comp">' +
+        comps.map(function (c) {
+          return '<option value="' + esc(c.id) + '"' + (comp && c.id === comp.id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+        }).join('') + '</select></div></div>';
+    }
+    html += '<div class="tabs">' + tabs.map(function (t) {
+      return '<button type="button" class="tab-btn' + (ui.orgTab === t[0] ? ' active' : '') +
+        '" data-action="org-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    if (ui.orgTab !== 'competicoes' && ui.orgTab !== 'escolas' && !comp) {
+      return html + '<div class="card empty">Crie primeiro uma competição na aba <strong>Competições</strong>.</div>';
+    }
+    if (ui.orgTab === 'competicoes') html += orgCompetitionsHTML(client, comps);
+    else if (ui.orgTab === 'equipes') html += orgTeamsHTML(client, comp);
+    else if (ui.orgTab === 'escolas') html += orgSchoolsHTML(client);
+    else if (ui.orgTab === 'jogos') html += orgMatchesHTML(client, comp);
+    else if (ui.orgTab === 'atletas') html += orgPlayersHTML(client, comp);
+    else if (ui.orgTab === 'documentos') html += orgDocumentsHTML(client, comp);
+    else if (ui.orgTab === 'carteirinhas') html += orgCardsHTML(client, comp);
+    return html;
+  }
+
+  function orgCompetitionsHTML(client, comps) {
+    var editing = byId(comps, ui.editCompId);
+    var c = editing || {};
+    var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar competição' : '➕ Nova competição') + '</h2>' +
+      '<form data-form="comp-save"><input type="hidden" name="id" value="' + esc(c.id || '') + '">' +
+      '<div class="form-grid">' +
+      '<div class="field"><label>Nome <span class="req">*</span></label><input name="name" type="text" required value="' + esc(c.name || '') + '" placeholder="Ex.: Copa Escolar de Futsal"></div>' +
+      '<div class="field"><label>Modalidade</label><input name="modality" type="text" value="' + esc(c.modality || '') + '" placeholder="Ex.: Futsal"></div>' +
+      '<div class="field full"><label>Categorias (separadas por vírgula)</label><input name="categories" type="text" value="' +
+        esc((c.categories || []).join(', ')) + '" placeholder="Ex.: Sub-9, Sub-11, Sub-13"></div>' +
+      '<div class="field"><label>Local</label><input name="venue" type="text" value="' + esc(c.venue || '') + '" placeholder="Quadra / ginásio"></div>' +
+      '<div class="field"><label>Formato</label><select name="format">' +
+        ['Todos contra todos', 'Todos contra todos + mata-mata', 'Grupos + mata-mata', 'Mata-mata', 'Pontos corridos'].map(function (f) {
+          return '<option' + (c.format === f ? ' selected' : '') + '>' + f + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label>Vagas (equipes)</label><input name="slots" type="number" min="0" value="' + esc(c.slots || '') + '"></div>' +
+      '<div class="field"><label>Status</label><select name="status">' +
+        [['inscricoes', 'Inscrições abertas'], ['em-andamento', 'Em andamento'], ['encerrada', 'Encerrada']].map(function (s) {
+          return '<option value="' + s[0] + '"' + (c.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
+        }).join('') + '</select></div>' +
+      '</div><label class="check"><input type="checkbox" name="public" value="1"' + (c.public !== false ? ' checked' : '') +
+      '> Visível na área pública</label>' +
+      '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar alterações' : 'Criar competição') + '</button>' +
+      (editing ? '<button class="btn ghost" type="button" data-action="comp-edit-cancel">Cancelar</button>' : '') +
+      '</div></form></div>';
+    html += '<h2>Minhas competições (' + comps.length + ')</h2>';
+    if (!comps.length) html += '<div class="card empty">Nenhuma competição criada ainda.</div>';
+    html += comps.map(function (comp) {
+      return '<div class="card"><h3 style="margin-top:0">' + esc(comp.name) + ' ' +
+        (comp.public === false ? '<span class="badge warn">Oculta do público</span>' : '<span class="badge ok">Pública</span>') + '</h3>' +
+        '<p class="muted small">' + [comp.modality, comp.venue, comp.format,
+          compCategories(comp).join(' · '), compTeams(comp.id).length + ' equipe(s)']
+          .filter(Boolean).map(esc).join(' · ') + '</p>' +
+        '<div class="btn-row">' +
+        '<button type="button" class="btn small-btn" data-action="comp-use" data-id="' + esc(comp.id) + '">Gerenciar</button>' +
+        '<button type="button" class="btn small-btn" data-action="comp-edit" data-id="' + esc(comp.id) + '">Editar</button>' +
+        '<button type="button" class="btn small-btn danger" data-action="comp-delete" data-id="' + esc(comp.id) + '">Excluir</button>' +
+        '</div></div>';
+    }).join('');
+    return html;
+  }
+
+  function teamLink(team) {
+    return location.origin + location.pathname + '?elenco=' + encodeURIComponent(team.accessCode || '');
+  }
+  function orgTeamsHTML(client, comp) {
+    var teams = compTeams(comp.id);
+    var schools = state.schools.filter(function (s) { return s.clientId === client.id; });
+    var editing = byId(teams, ui.editTeamId);
+    var t = editing || {};
+    var cats = compCategories(comp);
+    var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar equipe' : '➕ Nova equipe') + '</h2>' +
+      '<form data-form="team-save"><input type="hidden" name="id" value="' + esc(t.id || '') + '">' +
+      '<div class="form-grid">' +
+      '<div class="field"><label>Nome da equipe <span class="req">*</span></label><input name="name" type="text" required value="' + esc(t.name || '') + '"></div>' +
+      '<div class="field"><label>Categoria</label>' +
+        (cats.length
+          ? '<select name="category"><option value="">— selecione —</option>' + cats.map(function (cat) {
+              return '<option' + (t.category === cat ? ' selected' : '') + '>' + esc(cat) + '</option>';
+            }).join('') + '</select>'
+          : '<input name="category" type="text" value="' + esc(t.category || '') + '" placeholder="Cadastre categorias na competição">') +
+      '</div>' +
+      '<div class="field"><label>Escola (reaproveita o logo)</label><select name="schoolId"><option value="">— sem escola —</option>' +
+        schools.map(function (s) {
+          return '<option value="' + esc(s.id) + '"' + (t.schoolId === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label>Status</label><select name="status">' +
+        [['confirmada', 'Confirmada'], ['pendente', 'Pendente'], ['desistente', 'Desistente']].map(function (s) {
+          return '<option value="' + s[0] + '"' + (t.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label>Logo da equipe (opcional)</label><input name="logoFile" type="file" accept="image/*"></div>' +
+      '</div><label class="check"><input type="checkbox" name="rosterOpen" value="1"' + (t.rosterOpen !== false ? ' checked' : '') +
+      '> Elenco aberto para preenchimento pela equipe</label>' +
+      '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar equipe' : 'Criar equipe e gerar código') + '</button>' +
+      (editing ? '<button class="btn ghost" type="button" data-action="team-edit-cancel">Cancelar</button>' : '') +
+      '</div></form></div>';
+    html += '<h2>Equipes de ' + esc(comp.name) + ' (' + teams.length + ')</h2>';
+    if (!teams.length) html += '<div class="card empty">Nenhuma equipe ainda. Crie a primeira acima.</div>';
+    html += teams.map(function (team) {
+      var players = state.players.filter(function (p) { return p.teamId === team.id; }).length;
+      var logo = teamLogo(team);
+      return '<div class="card"><h3 style="margin-top:0">' +
+        (logo ? '<img class="logo-thumb" src="' + esc(logo) + '" alt="">' : '') + esc(team.name) + ' ' +
+        '<span class="badge">' + esc(team.category || 'Sem categoria') + '</span> ' +
+        (team.rosterOpen === false ? '<span class="badge bad">Elenco fechado</span>' : '<span class="badge ok">Elenco aberto</span>') + '</h3>' +
+        '<p class="small muted">' + players + ' atleta(s) cadastrado(s)' +
+        (team.schoolId && byId(state.schools, team.schoolId) ? ' · ' + esc(byId(state.schools, team.schoolId).name) : '') + '</p>' +
+        '<p class="small" style="margin-bottom:4px">Código do elenco (envie para a equipe):</p>' +
+        '<div class="code-box">' + esc(team.accessCode || '—') + '</div>' +
+        '<p class="small muted" style="word-break:break-all">Link direto: ' + esc(teamLink(team)) + '</p>' +
+        '<div class="btn-row">' +
+        '<button type="button" class="btn small-btn" data-action="team-copy" data-id="' + esc(team.id) + '">📋 Copiar código + link</button>' +
+        '<button type="button" class="btn small-btn" data-action="team-toggle-roster" data-id="' + esc(team.id) + '">' +
+          (team.rosterOpen === false ? 'Abrir elenco' : 'Fechar elenco') + '</button>' +
+        '<button type="button" class="btn small-btn" data-action="team-regen" data-id="' + esc(team.id) + '">Novo código</button>' +
+        '<button type="button" class="btn small-btn" data-action="team-edit" data-id="' + esc(team.id) + '">Editar</button>' +
+        '<button type="button" class="btn small-btn danger" data-action="team-delete" data-id="' + esc(team.id) + '">Excluir</button>' +
+        '</div></div>';
+    }).join('');
+    return html;
+  }
+
+  function orgSchoolsHTML(client) {
+    var schools = state.schools.filter(function (s) { return s.clientId === client.id; });
+    var editing = byId(schools, ui.editSchoolId);
+    var s = editing || {};
+    var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar escola' : '➕ Nova escola') + '</h2>' +
+      '<p class="muted small">Cadastre a escola uma vez: o logo é reaproveitado em todas as equipes dela, em qualquer competição sua.</p>' +
+      '<form data-form="school-save"><input type="hidden" name="id" value="' + esc(s.id || '') + '">' +
+      '<div class="form-grid">' +
+      '<div class="field"><label>Nome da escola <span class="req">*</span></label><input name="name" type="text" required value="' + esc(s.name || '') + '"></div>' +
+      '<div class="field"><label>Logo</label><input name="logoFile" type="file" accept="image/*"></div>' +
+      '</div>' + (s.logo ? '<img class="logo-lg" src="' + esc(s.logo) + '" alt="Logo atual">' : '') +
+      '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar escola' : 'Cadastrar escola') + '</button>' +
+      (editing ? '<button class="btn ghost" type="button" data-action="school-edit-cancel">Cancelar</button>' : '') +
+      '</div></form></div>';
+    html += '<h2>Escolas cadastradas (' + schools.length + ')</h2>';
+    if (!schools.length) html += '<div class="card empty">Nenhuma escola cadastrada ainda.</div>';
+    html += '<div class="grid">' + schools.map(function (school) {
+      var count = state.teams.filter(function (t) { return t.schoolId === school.id; }).length;
+      return '<div class="card">' +
+        (school.logo ? '<img class="logo-lg" src="' + esc(school.logo) + '" alt="">' : '<div class="avatar placeholder" style="width:72px;height:72px">🏫</div>') +
+        '<h3>' + esc(school.name) + '</h3><p class="muted small">' + count + ' equipe(s) usando esta escola</p>' +
+        '<div class="btn-row">' +
+        '<button type="button" class="btn small-btn" data-action="school-edit" data-id="' + esc(school.id) + '">Editar</button>' +
+        '<button type="button" class="btn small-btn danger" data-action="school-delete" data-id="' + esc(school.id) + '">Excluir</button>' +
+        '</div></div>';
+    }).join('') + '</div>';
+    return html;
+  }
+
+  function teamOptions(teams, selected) {
+    return teams.map(function (t) {
+      return '<option value="' + esc(t.id) + '"' + (selected === t.id ? ' selected' : '') + '>' +
+        esc(t.name) + (t.category ? ' (' + esc(t.category) + ')' : '') + '</option>';
+    }).join('');
+  }
+  function orgMatchesHTML(client, comp) {
+    var teams = compTeams(comp.id);
+    var cats = compCategories(comp);
+    var matches = state.matches.filter(function (m) { return m.competitionId === comp.id; });
+    var editing = byId(matches, ui.editMatchId);
+    var m = editing || {};
+    var live = byId(matches, ui.liveMatchId) || matches.filter(function (x) { return x.status === 'ao-vivo'; })[0] || null;
+    var html = '';
+
+    /* Tabela automática */
+    html += '<div class="card"><h2 style="margin-top:0">🔁 Gerar tabela automática</h2>' +
+      '<p class="muted small">Todos contra todos por categoria. Gerar de novo substitui os jogos da categoria escolhida (e os eventos deles).</p>' +
+      '<form data-form="generate-fixtures"><div class="form-grid">' +
+      '<div class="field"><label>Categoria</label><select name="category">' +
+        (cats.length ? cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('')
+                     : '<option value="">Todas as equipes</option>') + '</select></div>' +
+      '<div class="field"><label>Turnos</label><select name="legs">' +
+        '<option value="1">Turno único (só ida)</option><option value="2">Ida e volta</option></select></div>' +
+      '<div class="field"><label>Local padrão</label><input name="venue" type="text" value="' + esc(comp.venue || '') + '"></div>' +
+      '</div><button class="btn primary" type="submit">Gerar jogos</button></form></div>';
+
+    /* Jogo manual */
+    html += '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar jogo' : '➕ Jogo manual') + '</h2>' +
+      (teams.length < 2 ? '<div class="empty">Cadastre pelo menos 2 equipes para criar jogos.</div>'
+      : '<form data-form="match-save"><input type="hidden" name="id" value="' + esc(m.id || '') + '">' +
+        '<div class="form-grid">' +
+        '<div class="field"><label>Categoria</label>' +
+          (cats.length ? '<select name="category">' + cats.map(function (c) {
+              return '<option' + (m.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>'
+            : '<input name="category" type="text" value="' + esc(m.category || '') + '">') + '</div>' +
+        '<div class="field"><label>Rodada</label><input name="round" type="number" min="1" value="' + esc(m.round || '') + '"></div>' +
+        '<div class="field"><label>Mandante <span class="req">*</span></label><select name="homeId" required>' + teamOptions(teams, m.homeId) + '</select></div>' +
+        '<div class="field"><label>Visitante <span class="req">*</span></label><select name="awayId" required>' + teamOptions(teams, m.awayId || (teams[1] && teams[1].id)) + '</select></div>' +
+        '<div class="field"><label>Data e hora</label><input name="date" type="datetime-local" value="' + esc(String(m.date || '').slice(0, 16)) + '"></div>' +
+        '<div class="field"><label>Local</label><input name="venue" type="text" value="' + esc(m.venue || comp.venue || '') + '"></div>' +
+        '</div><div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar jogo' : 'Adicionar jogo') + '</button>' +
+        (editing ? '<button class="btn ghost" type="button" data-action="match-edit-cancel">Cancelar</button>' : '') +
+        '</div></form>') + '</div>';
+
+    /* Placar ao vivo */
+    html += '<div class="card"><h2 style="margin-top:0">🔴 Placar ao vivo</h2>';
+    if (!matches.length) html += '<div class="empty">Nenhum jogo para operar ainda.</div>';
+    else {
+      html += '<div class="field"><label>Jogo</label><select data-change="live-match">' +
+        matches.slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); })
+          .map(function (x) {
+            return '<option value="' + esc(x.id) + '"' + (live && x.id === live.id ? ' selected' : '') + '>' +
+              esc(teamName(x.homeId)) + ' × ' + esc(teamName(x.awayId)) +
+              (x.category ? ' · ' + esc(x.category) : '') + ' · ' + esc(x.status) + '</option>';
+          }).join('') + '</select></div>';
+      if (live) {
+        var evs = state.events.filter(function (e) { return e.matchId === live.id; })
+          .sort(function (a, b) { return (Number(a.minute) || 0) - (Number(b.minute) || 0); });
+        html += '<div style="text-align:center"><strong>' + esc(teamName(live.homeId)) + '</strong> ' + statusBadge(live.status) +
+          ' <strong>' + esc(teamName(live.awayId)) + '</strong></div>' +
+          '<div class="score-controls">' +
+          '<button type="button" class="round-btn" data-action="score" data-side="home" data-delta="-1" aria-label="Menos um gol do mandante">−</button>' +
+          '<button type="button" class="round-btn" data-action="score" data-side="home" data-delta="1" aria-label="Mais um gol do mandante">+</button>' +
+          '<div class="score">' + (Number(live.homeScore) || 0) + ' × ' + (Number(live.awayScore) || 0) + '</div>' +
+          '<button type="button" class="round-btn" data-action="score" data-side="away" data-delta="1" aria-label="Mais um gol do visitante">+</button>' +
+          '<button type="button" class="round-btn" data-action="score" data-side="away" data-delta="-1" aria-label="Menos um gol do visitante">−</button>' +
+          '</div>' +
+          '<div class="btn-row" style="justify-content:center">' +
+          '<button type="button" class="btn small-btn" data-action="match-status" data-status="agendado">Agendado</button>' +
+          '<button type="button" class="btn small-btn primary" data-action="match-status" data-status="ao-vivo">▶ Iniciar / ao vivo</button>' +
+          '<button type="button" class="btn small-btn" data-action="match-status" data-status="encerrado">⏹ Encerrar</button></div>' +
+          '<h3>Registrar lance</h3><p class="muted small">Gol registrado aqui já soma no placar. Excluir o gol desfaz a soma.</p>' +
+          '<form data-form="event-add"><div class="form-grid">' +
+          '<div class="field"><label>Lance</label><select name="type">' +
+            '<option value="gol">⚽ Gol</option><option value="amarelo">🟨 Cartão amarelo</option>' +
+            '<option value="vermelho">🟥 Cartão vermelho</option><option value="falta">✋ Falta</option></select></div>' +
+          '<div class="field"><label>Equipe</label><select name="teamId" data-change="event-team">' +
+            teamOptions([byId(state.teams, live.homeId), byId(state.teams, live.awayId)].filter(Boolean), live.homeId) + '</select></div>' +
+          '<div class="field"><label>Autor (atleta)</label><select name="playerId" id="eventPlayer">' +
+            playerOptions(live.homeId) + '</select></div>' +
+          '<div class="field"><label>Minuto</label><input name="minute" type="number" min="0" max="200" placeholder="Ex.: 12"></div>' +
+          '</div><button class="btn primary" type="submit">Registrar lance</button></form>' +
+          (evs.length ? '<h3>Lances do jogo</h3>' + evs.map(function (e) {
+              return '<div class="person"><div class="person-info">' + eventLabel(e) + '</div>' +
+                '<button type="button" class="btn small-btn danger" data-action="event-delete" data-id="' + esc(e.id) + '">Excluir</button></div>';
+            }).join('') : '<p class="muted small">Nenhum lance registrado neste jogo.</p>');
+      }
+    }
+    html += '</div>';
+
+    /* Lista de jogos + classificação */
+    html += '<div class="card"><h2 style="margin-top:0">Jogos (' + matches.length + ')</h2>' +
+      (matches.length ? matches.slice().sort(function (a, b) {
+          return (Number(a.round) || 99) - (Number(b.round) || 99) || String(a.date || '').localeCompare(String(b.date || ''));
+        }).map(function (x) {
+          return '<div class="person"><div class="person-info"><strong>' + esc(teamName(x.homeId)) + ' ' +
+            (Number(x.homeScore) || 0) + ' × ' + (Number(x.awayScore) || 0) + ' ' + esc(teamName(x.awayId)) + '</strong>' +
+            '<span class="muted small">' + [x.category, x.round ? 'Rodada ' + x.round : '', fmtDate(x.date), x.venue]
+              .filter(Boolean).map(esc).join(' · ') + '</span> ' + statusBadge(x.status) + '</div>' +
+            '<div class="btn-row" style="margin:0">' +
+            '<button type="button" class="btn small-btn" data-action="match-live-open" data-id="' + esc(x.id) + '">Placar</button>' +
+            '<button type="button" class="btn small-btn" data-action="match-edit" data-id="' + esc(x.id) + '">Editar</button>' +
+            '<button type="button" class="btn small-btn danger" data-action="match-delete" data-id="' + esc(x.id) + '">Excluir</button>' +
+            '</div></div>';
+        }).join('') : '<div class="empty">Nenhum jogo cadastrado.</div>') + '</div>';
+    html += categoryChips(comp, ui.orgCategory, 'org-category');
+    html += '<div class="card"><h2 style="margin-top:0">📊 Classificação</h2>' + standingsHTML(comp.id, ui.orgCategory) + '</div>';
+    html += highlightsHTML(comp.id, ui.orgCategory);
+    return html;
+  }
+  function playerOptions(teamId) {
+    var players = state.players.filter(function (p) { return p.teamId === teamId; });
+    if (!players.length) return '<option value="">— elenco vazio —</option>';
+    return '<option value="">— sem autor definido —</option>' + players.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') +
+        esc(p.nickname || p.name) + '</option>';
+    }).join('');
+  }
+
+  /* Formulário de atleta (organizador e equipe compartilham os campos) */
+  function playerFormHTML(opts) {
+    var p = opts.player || {};
+    var cats = opts.categories || [];
+    return '<form data-form="' + opts.form + '"><input type="hidden" name="id" value="' + esc(p.id || '') + '">' +
+      (opts.teamSelectHTML || '') +
+      '<div class="form-grid">' +
+      '<div class="field"><label>Nome completo <span class="req">*</span></label><input name="name" type="text" required value="' + esc(p.name || '') + '"></div>' +
+      '<div class="field"><label>Apelido (opcional)</label><input name="nickname" type="text" value="' + esc(p.nickname || '') + '"></div>' +
+      '<div class="field"><label>Data de nascimento <span class="req">*</span></label><input name="birth" type="date" required value="' + esc(String(p.birth || '').slice(0, 10)) + '"></div>' +
+      '<div class="field"><label>RG ou CPF <span class="req">*</span></label><input name="document" type="text" required value="' + esc(p.document || '') + '" placeholder="CPF com 11 dígitos é validado"></div>' +
+      '<div class="field"><label>Categoria <span class="req">*</span></label>' +
+        (cats.length ? '<select name="category" required><option value="">— selecione —</option>' + cats.map(function (c) {
+            return '<option' + (p.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>'
+          : '<input name="category" type="text" required value="' + esc(p.category || '') + '">') + '</div>' +
+      '<div class="field"><label>Número da camisa</label><input name="number" type="number" min="0" max="999" value="' + esc(p.number == null ? '' : p.number) + '"></div>' +
+      '<div class="field"><label>Posição</label><select name="position">' +
+        ['', 'Goleiro', 'Fixo', 'Ala direita', 'Ala esquerda', 'Pivô', 'Defensor', 'Meio-campo', 'Atacante', 'Universal'].map(function (pos) {
+          return '<option value="' + esc(pos) + '"' + (p.position === pos ? ' selected' : '') + '>' + (pos || '— selecione —') + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label>Escalação</label><select name="lineup">' +
+        [['definir', 'A definir'], ['titular', 'Titular'], ['reserva', 'Reserva']].map(function (l) {
+          return '<option value="' + l[0] + '"' + ((p.lineup || 'definir') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label>Foto 3x4</label><input name="photoFile" type="file" accept="image/*"></div>' +
+      '<div class="field"><label>Identidade — frente</label><input name="docFrenteFile" type="file" accept="image/*"></div>' +
+      '<div class="field"><label>Identidade — verso</label><input name="docVersoFile" type="file" accept="image/*"></div>' +
+      '</div>' +
+      (p.photo ? '<p class="small muted">Foto atual:</p><img class="avatar" src="' + esc(p.photo) + '" alt="Foto atual do atleta">' : '') +
+      '<div class="btn-row"><button class="btn primary" type="submit">' + esc(opts.submitLabel) + '</button>' +
+      (opts.cancelAction ? '<button class="btn ghost" type="button" data-action="' + opts.cancelAction + '">Cancelar</button>' : '') +
+      '</div></form>';
+  }
+  function playerRowHTML(p, opts) {
+    opts = opts || {};
+    return '<div class="person">' +
+      (p.photo ? '<img class="avatar" src="' + esc(p.photo) + '" alt="">' : '<div class="avatar placeholder">🧑</div>') +
+      '<div class="person-info"><strong>' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.name) +
+      (p.nickname ? ' <span class="muted">(' + esc(p.nickname) + ')</span>' : '') + '</strong>' +
+      '<span class="muted small">' + [p.category, p.position, teamName(p.teamId),
+        opts.full ? 'Nasc.: ' + fmtBirth(p.birth) : '', opts.full && p.document ? 'Doc.: ' + p.document : '']
+        .filter(Boolean).map(esc).join(' · ') + '</span><br>' +
+      '<span class="small">Foto ' + (p.photo ? docBadge('aprovado') : docBadge('faltando')) +
+      ' Frente ' + docBadge(docStatus(p.id, 'frente')) + ' Verso ' + docBadge(docStatus(p.id, 'verso')) +
+      (cardEligible(p) ? ' <span class="badge ok">🎫 Carteirinha liberada</span>' : '') + '</span>' +
+      (opts.lineupControl
+        ? '<div class="btn-row">' + [['titular', 'Titular'], ['reserva', 'Reserva'], ['definir', 'A definir']].map(function (l) {
+            return '<button type="button" class="btn small-btn' + ((p.lineup || 'definir') === l[0] ? ' primary' : '') +
+              '" data-action="player-lineup" data-id="' + esc(p.id) + '" data-lineup="' + l[0] + '">' + l[1] + '</button>';
+          }).join('') + '</div>' : '') +
+      '</div>' +
+      (opts.actions ? '<div class="btn-row" style="margin:0">' +
+        '<button type="button" class="btn small-btn" data-action="' + opts.editAction + '" data-id="' + esc(p.id) + '">Editar</button>' +
+        '<button type="button" class="btn small-btn danger" data-action="player-delete" data-id="' + esc(p.id) + '">Excluir</button></div>' : '') +
+      '</div>';
+  }
+
+  function orgPlayersHTML(client, comp) {
+    var teams = compTeams(comp.id);
+    var players = state.players.filter(function (p) { return p.competitionId === comp.id; });
+    var editing = byId(players, ui.editPlayerId);
+    var html = '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar atleta' : '➕ Adicionar atleta') + '</h2>' +
+      (teams.length ? playerFormHTML({
+          form: 'org-player-save', player: editing, categories: compCategories(comp),
+          submitLabel: editing ? 'Salvar atleta' : 'Adicionar atleta',
+          cancelAction: editing ? 'org-player-cancel' : '',
+          teamSelectHTML: '<div class="field"><label>Equipe <span class="req">*</span></label><select name="teamId" required>' +
+            teamOptions(teams, editing && editing.teamId) + '</select></div>'
+        })
+        : '<div class="empty">Cadastre uma equipe antes de adicionar atletas.</div>') + '</div>';
+    html += '<div class="card"><h2 style="margin-top:0">Atletas (' + players.length + ')</h2>' +
+      (players.length ? players.slice().sort(function (a, b) {
+          return teamName(a.teamId).localeCompare(teamName(b.teamId), 'pt-BR') ||
+            String(a.name).localeCompare(String(b.name), 'pt-BR');
+        }).map(function (p) { return playerRowHTML(p, { full: true, actions: true, editAction: 'org-player-edit' }); }).join('')
+        : '<div class="empty">Nenhum atleta cadastrado nesta competição.</div>') + '</div>';
+    return html;
+  }
+
+  function orgDocumentsHTML(client, comp) {
+    var teams = compTeams(comp.id);
+    var docs = state.documents.filter(function (d) { return d.competitionId === comp.id; });
+    var filtered = docs.filter(function (d) {
+      var player = byId(state.players, d.playerId);
+      if (ui.docFilterStatus && d.status !== ui.docFilterStatus) return false;
+      if (ui.docFilterType && d.type !== ui.docFilterType) return false;
+      if (ui.docFilterTeam && d.teamId !== ui.docFilterTeam) return false;
+      if (ui.docSearch && (!player || String(player.name).toLowerCase().indexOf(ui.docSearch.toLowerCase()) < 0)) return false;
+      return true;
+    });
+    var pending = docs.filter(function (d) { return d.status === 'pendente'; }).length;
+    var html = '<div class="card"><h2 style="margin-top:0">🪪 Documentos</h2>' +
+      '<p class="muted small">' + docs.length + ' documento(s) · <strong>' + pending + ' pendente(s)</strong> aguardando conferência. ' +
+      'A carteirinha só libera com frente e verso aprovados e foto 3x4.</p>' +
+      '<div class="toolbar">' +
+      '<div class="field"><label>Status</label><select data-change="doc-filter-status">' +
+        '<option value="">Todos</option>' + [['pendente', 'Pendentes'], ['aprovado', 'Aprovados'], ['recusado', 'Recusados']].map(function (s) {
+          return '<option value="' + s[0] + '"' + (ui.docFilterStatus === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Tipo</label><select data-change="doc-filter-type">' +
+        '<option value="">Todos</option>' + [['frente', 'Frente'], ['verso', 'Verso'], ['outro', 'Outro']].map(function (s) {
+          return '<option value="' + s[0] + '"' + (ui.docFilterType === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Equipe</label><select data-change="doc-filter-team"><option value="">Todas</option>' +
+        teamOptions(teams, ui.docFilterTeam) + '</select></div>' +
+      '<div class="field"><label>Buscar atleta</label><input type="text" data-change="doc-search" value="' + esc(ui.docSearch) + '" placeholder="Nome do atleta"></div>' +
+      '</div></div>';
+    if (!filtered.length) return html + '<div class="card empty">Nenhum documento neste filtro.</div>';
+    html += '<div class="grid">' + filtered.map(function (d) {
+      var player = byId(state.players, d.playerId);
+      return '<div class="card">' +
+        '<h3 style="margin-top:0">' + esc(player ? player.name : 'Atleta removido') + ' ' + docBadge(d.status) + '</h3>' +
+        '<p class="muted small">' + esc(teamName(d.teamId)) + ' · ' +
+          esc({ frente: 'Identidade — frente', verso: 'Identidade — verso', outro: 'Outro documento' }[d.type] || d.type) +
+          (player && player.category ? ' · ' + esc(player.category) : '') + '</p>' +
+        (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener"><img class="doc-img" src="' + esc(d.url) + '" alt="Documento enviado"></a>'
+               : '<div class="empty">Sem imagem</div>') +
+        (d.note ? '<p class="small">📝 Observação: ' + esc(d.note) + '</p>' : '') +
+        '<form data-form="doc-review"><input type="hidden" name="id" value="' + esc(d.id) + '">' +
+        '<div class="field" style="margin-top:10px"><label>Observação</label>' +
+        '<input name="note" type="text" value="' + esc(d.note || '') + '" placeholder="Ex.: foto cortada, reenviar"></div>' +
+        '<div class="btn-row">' +
+        '<button class="btn small-btn primary" type="submit" name="decision" value="aprovado">✅ Aprovar</button>' +
+        '<button class="btn small-btn danger" type="submit" name="decision" value="recusado">❌ Recusar</button>' +
+        (d.status !== 'pendente' ? '<button class="btn small-btn ghost" type="submit" name="decision" value="pendente">Voltar p/ pendente</button>' : '') +
+        '</div></form></div>';
+    }).join('') + '</div>';
+    return html;
+  }
+
+  function orgCardsHTML(client, comp) {
+    var players = state.players.filter(function (p) { return p.competitionId === comp.id; });
+    var eligible = players.filter(cardEligible);
+    var waiting = players.filter(function (p) { return !cardEligible(p); });
+    var html = '<div class="card no-print"><h2 style="margin-top:0">🎫 Carteirinhas</h2>' +
+      '<p class="muted small">Só entra na folha quem tem <strong>foto 3x4 + identidade frente e verso aprovados</strong>. ' +
+      eligible.length + ' liberada(s) · ' + waiting.length + ' aguardando documento/foto.</p>' +
+      '<button type="button" class="btn primary" data-action="print-cards"' + (eligible.length ? '' : ' disabled') +
+      '>🖨️ Imprimir folha de carteirinhas</button>' +
+      (waiting.length ? '<h3>Aguardando liberação</h3>' + waiting.map(function (p) {
+          return '<p class="small" style="margin:4px 0">• ' + esc(p.name) + ' (' + esc(teamName(p.teamId)) + ') — foto ' +
+            (p.photo ? 'ok' : 'faltando') + ', frente ' + docStatus(p.id, 'frente') + ', verso ' + docStatus(p.id, 'verso') + '</p>';
+        }).join('') : '') + '</div>';
+    html += '<div class="print-area"><div class="card"><h2 class="no-print" style="margin-top:0">Folha para impressão</h2>' +
+      (eligible.length ? '<div class="cards-sheet">' + eligible.map(function (p) {
+          var team = byId(state.teams, p.teamId);
+          var logo = teamLogo(team);
+          return '<div class="id-card"><img class="photo-3x4" src="' + esc(p.photo) + '" alt="Foto 3x4 de ' + esc(p.name) + '">' +
+            '<div style="min-width:0"><div class="id-head">' +
+            (logo ? '<img class="id-logo" src="' + esc(logo) + '" alt="">' : '') +
+            '<strong>' + esc(comp.name) + '</strong></div>' +
+            '<h4>' + esc(p.name) + (p.nickname ? ' (' + esc(p.nickname) + ')' : '') + '</h4>' +
+            '<p><strong>Equipe:</strong> ' + esc(teamName(p.teamId)) + '</p>' +
+            '<p><strong>Categoria:</strong> ' + esc(p.category || '—') +
+            (p.number ? ' · <strong>Nº</strong> ' + esc(p.number) : '') +
+            (p.position ? ' · ' + esc(p.position) : '') + '</p>' +
+            '<p><strong>Nascimento:</strong> ' + esc(fmtBirth(p.birth)) + '</p>' +
+            '<p><strong>Documento:</strong> ' + esc(p.document || '—') + '</p>' +
+            '</div></div>';
+        }).join('') + '</div>'
+        : '<div class="empty">Nenhuma carteirinha liberada ainda.</div>') +
+      '</div></div>';
+    return html;
+  }
+
+  /* ================= Equipe (código do elenco) ================= */
+  function currentTeam() {
+    if (!ui.teamCode) return null;
+    return state.teams.filter(function (t) { return normCode(t.accessCode) === normCode(ui.teamCode); })[0] || null;
+  }
+  function renderTeam() {
+    var team = currentTeam();
+    if (!team) {
+      return '<div class="hero"><h1>👕 Área da equipe</h1>' +
+        '<p>Digite o código do elenco que o organizador enviou (formato XXXX-XXXX-XXXX) para preencher atletas, foto e documentos.</p></div>' +
+        '<div class="card"><form data-form="team-login">' +
+        '<div class="field"><label for="teamCodeInput">Código do elenco <span class="req">*</span></label>' +
+        '<input id="teamCodeInput" name="code" type="text" autocomplete="off" autocapitalize="characters" ' +
+        'placeholder="XXXX-XXXX-XXXX" value="' + esc(ui.teamCode || '') + '" required></div>' +
+        '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>';
+    }
+    var comp = byId(state.competitions, team.competitionId);
+    var players = state.players.filter(function (p) { return p.teamId === team.id; });
+    var logo = teamLogo(team);
+    var tabs = [['elenco', '👥 Meu elenco'], ['escalacao', '🏟️ Escalação'], ['tabela', '📊 Tabela'],
+      ['artilharia', '👟 Artilharia'], ['outras', '👀 Outras equipes']];
+    var html = '<div class="hero"><h1>' + (logo ? '<img class="logo-thumb" style="width:44px;height:44px" src="' + esc(logo) + '" alt="">' : '') +
+      esc(team.name) + '</h1><p>' + [comp && comp.name, team.category, players.length + ' atleta(s)']
+        .filter(Boolean).map(esc).join(' · ') + '</p>' +
+      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div></div>';
+    if (team.rosterOpen === false) {
+      html += '<div class="alert locked">🔒 <strong>Elenco fechado pelo organizador.</strong> Você pode consultar tabela e artilharia, mas não consegue adicionar nem editar atletas agora.</div>';
+    }
+    html += '<div class="tabs">' + tabs.map(function (t) {
+      return '<button type="button" class="tab-btn' + (ui.teamTab === t[0] ? ' active' : '') +
+        '" data-action="team-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    if (!comp) return html + '<div class="card empty">A competição desta equipe não foi encontrada.</div>';
+
+    if (ui.teamTab === 'elenco') {
+      var editing = byId(players, ui.teamEditPlayerId);
+      if (team.rosterOpen !== false) {
+        html += '<div class="card"><h2 style="margin-top:0">' + (editing ? '✏️ Editar atleta' : '➕ Adicionar atleta ao elenco') + '</h2>' +
+          '<p class="muted small">Nome, nascimento, RG/CPF e categoria são obrigatórios. Envie a foto 3x4 e a identidade (frente e verso) para liberar a carteirinha.</p>' +
+          playerFormHTML({
+            form: 'team-player-save', player: editing, categories: compCategories(comp),
+            submitLabel: editing ? 'Salvar atleta' : 'Adicionar atleta',
+            cancelAction: editing ? 'team-player-cancel' : ''
+          }) + '</div>';
+      }
+      html += '<div class="card"><h2 style="margin-top:0">Meu elenco (' + players.length + ')</h2>' +
+        (players.length ? players.slice().sort(function (a, b) {
+            return (Number(a.number) || 999) - (Number(b.number) || 999) ||
+              String(a.name).localeCompare(String(b.name), 'pt-BR');
+          }).map(function (p) {
+            return playerRowHTML(p, {
+              full: true, actions: team.rosterOpen !== false, editAction: 'team-player-edit',
+              lineupControl: team.rosterOpen !== false
+            });
+          }).join('')
+          : '<div class="empty">Nenhum atleta ainda. Adicione o primeiro acima.</div>') + '</div>';
+    } else if (ui.teamTab === 'escalacao') {
+      html += courtHTML(team, players);
+    } else if (ui.teamTab === 'tabela') {
+      html += '<div class="card"><h2 style="margin-top:0">📊 Tabela' + (team.category ? ' — ' + esc(team.category) : '') + '</h2>' +
+        standingsHTML(comp.id, team.category || '') + '</div>' +
+        '<div class="card"><h2 style="margin-top:0">⚽ Jogos</h2>' + matchesHTML(comp.id, team.category || '') + '</div>' +
+        highlightsHTML(comp.id, team.category || '');
+    } else if (ui.teamTab === 'artilharia') {
+      html += '<div class="card"><h2 style="margin-top:0">👟 Artilharia' + (team.category ? ' — ' + esc(team.category) : '') + '</h2>' +
+        scorersHTML(comp.id, team.category || '') + '</div>';
+    } else if (ui.teamTab === 'outras') {
+      var others = compTeams(comp.id, team.category || '').filter(function (t) { return t.id !== team.id; });
+      html += '<div class="card"><h2 style="margin-top:0">👀 Outras equipes' + (team.category ? ' — ' + esc(team.category) : '') + '</h2>' +
+        '<p class="muted small">Por privacidade, de outras equipes você vê só número, nome e mês/ano de nascimento.</p>' +
+        (others.length ? others.map(function (other) {
+            var roster = state.players.filter(function (p) { return p.teamId === other.id; })
+              .sort(function (a, b) { return (Number(a.number) || 999) - (Number(b.number) || 999); });
+            var oLogo = teamLogo(other);
+            return '<h3>' + (oLogo ? '<img class="logo-thumb" src="' + esc(oLogo) + '" alt="">' : '') + esc(other.name) +
+              ' <span class="muted small">(' + roster.length + ' atleta(s))</span></h3>' +
+              (roster.length ? roster.map(function (p) {
+                  return '<div class="person"><div class="person-info"><strong>' +
+                    (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.name) + '</strong>' +
+                    '<span class="muted small">Nascimento: ' + esc(birthMonthYear(p.birth)) + '</span></div></div>';
+                }).join('') : '<p class="muted small">Elenco ainda não preenchido.</p>');
+          }).join('')
+          : '<div class="empty">Nenhuma outra equipe nesta categoria ainda.</div>') + '</div>';
+    }
+    return html;
+  }
+
+  /* Quadra animada com titulares posicionados e reservas no banco */
+  function courtHTML(team, players) {
+    var starters = players.filter(function (p) { return p.lineup === 'titular'; });
+    var bench = players.filter(function (p) { return p.lineup === 'reserva'; });
+    var undefined_ = players.filter(function (p) { return !p.lineup || p.lineup === 'definir'; });
+    /* Posições em % (x, y): goleiro embaixo, linhas subindo. Extras entram em fileiras. */
+    var spots = [[50, 88], [22, 68], [78, 68], [50, 52], [50, 28],
+                 [18, 38], [82, 38], [35, 80], [65, 80], [35, 18], [65, 18]];
+    var html = '<div class="card"><h2 style="margin-top:0">🏟️ Escalação — ' + esc(team.name) + '</h2>' +
+      '<p class="muted small">Marque cada atleta como <strong>titular</strong> ou <strong>reserva</strong> na aba Meu elenco. Os titulares aparecem na quadra.</p>' +
+      '<div class="court"><div class="half-line"></div><div class="box-top"></div><div class="box-bottom"></div>';
+    if (!starters.length) {
+      html += '<div class="court-empty">Nenhum titular definido ainda.<br>Volte em “Meu elenco” e marque os titulares.</div>';
+    } else {
+      html += starters.map(function (p, i) {
+        var spot = spots[i] || [12 + (i % 5) * 19, 12 + Math.floor(i / 5) * 14];
+        return '<div class="court-player" style="left:' + spot[0] + '%;top:' + spot[1] + '%">' +
+          '<span class="shirt">' + esc(p.number || '•') + '</span>' +
+          '<span class="pname">' + esc(p.nickname || p.name) + '</span></div>';
+      }).join('');
+    }
+    html += '</div>';
+    html += '<h3>🪑 Banco de reservas (' + bench.length + ')</h3>' +
+      (bench.length ? '<div class="bench">' + bench.map(function (p) {
+          return '<span class="badge">' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.nickname || p.name) + '</span>';
+        }).join('') + '</div>' : '<p class="muted small">Nenhum reserva marcado.</p>');
+    if (undefined_.length) {
+      html += '<h3>❓ A definir (' + undefined_.length + ')</h3><div class="bench">' + undefined_.map(function (p) {
+        return '<span class="badge warn">' + (p.number ? 'nº ' + esc(p.number) + ' · ' : '') + esc(p.nickname || p.name) + '</span>';
+      }).join('') + '</div>';
+    }
+    return html + '</div>';
+  }
+
+  /* ================= Tabela automática (todos contra todos) ================= */
+  function roundRobin(teamIds, legs) {
+    var ids = teamIds.slice();
+    if (ids.length % 2) ids.push(null); // folga
+    var n = ids.length, rounds = [];
+    var rotating = ids.slice();
+    for (var r = 0; r < n - 1; r++) {
+      var round = [];
+      for (var i = 0; i < n / 2; i++) {
+        var home = rotating[i], away = rotating[n - 1 - i];
+        if (home && away) {
+          // Alterna mando para equilibrar
+          round.push(r % 2 ? { homeId: away, awayId: home } : { homeId: home, awayId: away });
+        }
+      }
+      rounds.push(round);
+      rotating.splice(1, 0, rotating.pop());
+    }
+    if (legs === 2) {
+      var returnRounds = rounds.map(function (round) {
+        return round.map(function (m) { return { homeId: m.awayId, awayId: m.homeId }; });
+      });
+      rounds = rounds.concat(returnRounds);
+    }
+    return rounds;
+  }
+
+  /* ================= Salvar atleta (organizador e equipe) ================= */
+  function savePlayerFromForm(form, context) {
+    var data = new FormData(form);
+    var name = String(data.get('name') || '').trim();
+    var birth = String(data.get('birth') || '').trim();
+    var document_ = String(data.get('document') || '').trim();
+    var category = String(data.get('category') || '').trim();
+    if (!name) { toast('Informe o nome completo do atleta.'); return; }
+    if (!birth) { toast('Informe a data de nascimento do atleta.'); return; }
+    var docErr = documentError(document_);
+    if (docErr) { toast(docErr); return; }
+    if (!category) { toast('Selecione a categoria do atleta.'); return; }
+    var teamId = context.teamId || String(data.get('teamId') || '');
+    var team = byId(state.teams, teamId);
+    if (!team) { toast('Selecione a equipe do atleta.'); return; }
+    var comp = byId(state.competitions, team.competitionId);
+    var existing = byId(state.players, String(data.get('id') || ''));
+    var playerId = existing ? existing.id : uid('player');
+    var photoFile = data.get('photoFile');
+    var frenteFile = data.get('docFrenteFile');
+    var versoFile = data.get('docVersoFile');
+    toast('Salvando atleta…');
+    Promise.all([
+      photoFile && photoFile.size ? uploadFile('players/' + playerId + '/foto-' + safeName(photoFile.name), photoFile) : Promise.resolve(''),
+      frenteFile && frenteFile.size ? uploadFile('documents/' + playerId + '/frente-' + safeName(frenteFile.name), frenteFile) : Promise.resolve(''),
+      versoFile && versoFile.size ? uploadFile('documents/' + playerId + '/verso-' + safeName(versoFile.name), versoFile) : Promise.resolve('')
+    ]).then(function (urls) {
+      return mutate(function () {
+        var player = existing || { id: playerId };
+        player.teamId = team.id;
+        player.competitionId = team.competitionId;
+        player.clientId = team.clientId || (comp && comp.clientId) || '';
+        player.name = name;
+        player.nickname = String(data.get('nickname') || '').trim();
+        player.birth = birth;
+        player.document = document_;
+        player.category = category;
+        player.number = data.get('number') === '' ? '' : Number(data.get('number'));
+        player.position = String(data.get('position') || '');
+        player.lineup = String(data.get('lineup') || 'definir');
+        if (urls[0]) player.photo = urls[0];
+        if (!existing) { player.photo = player.photo || ''; state.players.push(player); }
+        [['frente', urls[1]], ['verso', urls[2]]].forEach(function (pair) {
+          if (!pair[1]) return;
+          state.documents.push({
+            id: uid('doc'), playerId: player.id, teamId: team.id,
+            competitionId: team.competitionId, clientId: player.clientId,
+            type: pair[0], url: pair[1], status: 'pendente', note: ''
+          });
+        });
+        ui.editPlayerId = ''; ui.teamEditPlayerId = '';
+      }, existing ? 'Atleta atualizado ✅' : 'Atleta adicionado ✅');
+    }).catch(function (err) {
+      console.error(err);
+      toast('Não consegui enviar os arquivos. Tente de novo.');
+    });
+  }
+
+  /* ================= Ações (cliques) ================= */
+  function handleAction(action, el) {
+    var id = el.getAttribute('data-id');
+    var client = orgClient();
+    switch (action) {
+      case 'public-open': ui.publicCompId = id; ui.publicCategory = ''; render(); break;
+      case 'public-category': ui.publicCategory = el.getAttribute('data-category') || ''; render(); break;
+      case 'public-tab': ui.publicTab = el.getAttribute('data-tab'); render(); break;
+      case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
+      case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
+      case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
+      case 'org-logout':
+        ui.orgClientId = ''; ui.lockedClientName = '';
+        sessionStorage.removeItem('pc-org-client'); render(); toast('Você saiu da área do organizador.');
+        break;
+      case 'team-logout':
+        ui.teamCode = ''; ui.teamEditPlayerId = '';
+        sessionStorage.removeItem('pc-team-code');
+        history.replaceState(null, '', location.pathname);
+        render();
+        break;
+      case 'comp-use': ui.orgCompId = id; ui.orgTab = 'equipes'; ui.orgCategory = ''; render(); break;
+      case 'comp-edit': ui.editCompId = id; render(); window.scrollTo(0, 0); break;
+      case 'comp-edit-cancel': ui.editCompId = ''; render(); break;
+      case 'comp-delete': {
+        var comp = byId(state.competitions, id);
+        if (!client || !comp || comp.clientId !== client.id) return;
+        if (!confirm('Excluir a competição "' + comp.name + '" com equipes, jogos, atletas e documentos dela?')) return;
+        mutate(function () {
+          var matchIds = state.matches.filter(function (m) { return m.competitionId === id; }).map(function (m) { return m.id; });
+          state.competitions = state.competitions.filter(function (c) { return c.id !== id; });
+          state.teams = state.teams.filter(function (t) { return t.competitionId !== id; });
+          state.players = state.players.filter(function (p) { return p.competitionId !== id; });
+          state.documents = state.documents.filter(function (d) { return d.competitionId !== id; });
+          state.matches = state.matches.filter(function (m) { return m.competitionId !== id; });
+          state.events = state.events.filter(function (e) { return e.competitionId !== id && matchIds.indexOf(e.matchId) < 0; });
+          if (ui.orgCompId === id) ui.orgCompId = '';
+        }, 'Competição excluída.');
+        break;
+      }
+      case 'team-edit': ui.editTeamId = id; render(); window.scrollTo(0, 0); break;
+      case 'team-edit-cancel': ui.editTeamId = ''; render(); break;
+      case 'team-delete': {
+        var team = byId(state.teams, id);
+        if (!client || !team || team.clientId !== client.id) return;
+        if (!confirm('Excluir a equipe "' + team.name + '" e os atletas dela?')) return;
+        mutate(function () {
+          state.teams = state.teams.filter(function (t) { return t.id !== id; });
+          state.players = state.players.filter(function (p) { return p.teamId !== id; });
+          state.documents = state.documents.filter(function (d) { return d.teamId !== id; });
+          state.matches = state.matches.filter(function (m) { return m.homeId !== id && m.awayId !== id; });
+        }, 'Equipe excluída.');
+        break;
+      }
+      case 'team-toggle-roster': {
+        var t2 = byId(state.teams, id);
+        if (!client || !t2 || t2.clientId !== client.id) return;
+        mutate(function () { t2.rosterOpen = t2.rosterOpen === false ? true : false; },
+          t2.rosterOpen === false ? 'Elenco fechado 🔒' : 'Elenco aberto ✅');
+        break;
+      }
+      case 'team-regen': {
+        var t3 = byId(state.teams, id);
+        if (!client || !t3 || t3.clientId !== client.id) return;
+        if (!confirm('Gerar um código novo? O código atual para de funcionar.')) return;
+        mutate(function () { t3.accessCode = genTeamCode(state); }, 'Novo código gerado: ' + t3.accessCode);
+        break;
+      }
+      case 'team-copy': {
+        var t4 = byId(state.teams, id);
+        if (!t4) return;
+        var text = 'Código do elenco da equipe ' + t4.name + ': ' + t4.accessCode + '\nLink direto: ' + teamLink(t4);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { toast('Código + link copiados 📋'); },
+            function () { prompt('Copie o código e o link:', text); });
+        } else prompt('Copie o código e o link:', text);
+        break;
+      }
+      case 'school-edit': ui.editSchoolId = id; render(); window.scrollTo(0, 0); break;
+      case 'school-edit-cancel': ui.editSchoolId = ''; render(); break;
+      case 'school-delete': {
+        var school = byId(state.schools, id);
+        if (!client || !school || school.clientId !== client.id) return;
+        if (!confirm('Excluir a escola "' + school.name + '"? As equipes continuam, só perdem o vínculo.')) return;
+        mutate(function () {
+          state.schools = state.schools.filter(function (s) { return s.id !== id; });
+          state.teams.forEach(function (t) { if (t.schoolId === id) t.schoolId = ''; });
+        }, 'Escola excluída.');
+        break;
+      }
+      case 'match-edit': ui.editMatchId = id; render(); window.scrollTo(0, 0); break;
+      case 'match-edit-cancel': ui.editMatchId = ''; render(); break;
+      case 'match-live-open': ui.liveMatchId = id; render(); window.scrollTo(0, 0); break;
+      case 'match-delete': {
+        var match = byId(state.matches, id);
+        if (!client || !match || match.clientId !== client.id) return;
+        if (!confirm('Excluir este jogo e os lances dele?')) return;
+        mutate(function () {
+          state.matches = state.matches.filter(function (m) { return m.id !== id; });
+          state.events = state.events.filter(function (e) { return e.matchId !== id; });
+          if (ui.liveMatchId === id) ui.liveMatchId = '';
+        }, 'Jogo excluído.');
+        break;
+      }
+      case 'score': {
+        var live = byId(state.matches, ui.liveMatchId) ||
+          state.matches.filter(function (m) { return m.competitionId === ui.orgCompId && m.status === 'ao-vivo'; })[0];
+        if (!client || !live || live.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
+        ui.liveMatchId = live.id;
+        var side = el.getAttribute('data-side'), delta = Number(el.getAttribute('data-delta')) || 0;
+        mutate(function () {
+          if (side === 'home') live.homeScore = Math.max(0, (Number(live.homeScore) || 0) + delta);
+          else live.awayScore = Math.max(0, (Number(live.awayScore) || 0) + delta);
+          if (live.status === 'agendado') live.status = 'ao-vivo';
+        });
+        break;
+      }
+      case 'match-status': {
+        var live2 = byId(state.matches, ui.liveMatchId);
+        if (!client || !live2 || live2.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
+        var status = el.getAttribute('data-status');
+        mutate(function () { live2.status = status; },
+          status === 'ao-vivo' ? 'Jogo ao vivo 🔴' : status === 'encerrado' ? 'Jogo encerrado ✅' : 'Jogo voltou para agendado.');
+        break;
+      }
+      case 'event-delete': {
+        var ev = byId(state.events, id);
+        if (!client || !ev || ev.clientId !== client.id) return;
+        mutate(function () {
+          state.events = state.events.filter(function (e) { return e.id !== id; });
+          if (ev.type === 'gol') {
+            var match2 = byId(state.matches, ev.matchId);
+            if (match2) {
+              if (ev.teamId === match2.homeId) match2.homeScore = Math.max(0, (Number(match2.homeScore) || 0) - 1);
+              if (ev.teamId === match2.awayId) match2.awayScore = Math.max(0, (Number(match2.awayScore) || 0) - 1);
+            }
+          }
+        }, 'Lance excluído.');
+        break;
+      }
+      case 'org-player-edit': ui.editPlayerId = id; render(); window.scrollTo(0, 0); break;
+      case 'org-player-cancel': ui.editPlayerId = ''; render(); break;
+      case 'team-player-edit': ui.teamEditPlayerId = id; render(); window.scrollTo(0, 0); break;
+      case 'team-player-cancel': ui.teamEditPlayerId = ''; render(); break;
+      case 'player-delete': {
+        var player = byId(state.players, id);
+        if (!player) return;
+        var myTeam = currentTeam();
+        var allowed = (client && player.clientId === client.id) ||
+          (myTeam && player.teamId === myTeam.id && myTeam.rosterOpen !== false);
+        if (!allowed) { toast('Você não pode excluir este atleta.'); return; }
+        if (!confirm('Excluir o atleta "' + player.name + '"?')) return;
+        mutate(function () {
+          state.players = state.players.filter(function (p) { return p.id !== id; });
+          state.documents = state.documents.filter(function (d) { return d.playerId !== id; });
+          ui.editPlayerId = ''; ui.teamEditPlayerId = '';
+        }, 'Atleta excluído.');
+        break;
+      }
+      case 'player-lineup': {
+        var p2 = byId(state.players, id);
+        var myTeam2 = currentTeam();
+        if (!p2 || !myTeam2 || p2.teamId !== myTeam2.id || myTeam2.rosterOpen === false) return;
+        mutate(function () { p2.lineup = el.getAttribute('data-lineup'); });
+        break;
+      }
+      case 'print-cards':
+        document.body.classList.add('printing-cards');
+        window.print();
+        setTimeout(function () { document.body.classList.remove('printing-cards'); }, 500);
+        break;
+    }
+  }
+
+  /* ================= Formulários ================= */
+  function handleForm(form, submitter) {
+    var kind = form.getAttribute('data-form');
+    var data = new FormData(form);
+    var client = orgClient();
+    switch (kind) {
+      case 'org-login': {
+        var code = normCode(data.get('code'));
+        var found = state.clients.filter(function (c) { return normCode(c.accessCode) === code && code; })[0];
+        if (!found) { toast('Código não encontrado. Confira e tente de novo.'); return; }
+        if (found.active === false) {
+          ui.lockedClientName = found.name;
+          ui.orgClientId = '';
+          sessionStorage.removeItem('pc-org-client');
+          render();
+          toast('🔒 Acesso travado: organização inativa.');
+          return;
+        }
+        ui.lockedClientName = '';
+        ui.orgClientId = found.id;
+        sessionStorage.setItem('pc-org-client', found.id);
+        ui.orgCompId = (clientCompetitions(found.id)[0] || {}).id || '';
+        render();
+        toast('Bem-vindo(a), ' + found.name + ' 👋');
+        break;
+      }
+      case 'team-login': {
+        var tCode = normCode(data.get('code'));
+        var team = state.teams.filter(function (t) { return normCode(t.accessCode) === tCode && tCode; })[0];
+        if (!team) { toast('Código do elenco não encontrado. Confira com o organizador.'); return; }
+        ui.teamCode = team.accessCode;
+        sessionStorage.setItem('pc-team-code', team.accessCode);
+        ui.teamTab = 'elenco';
+        render();
+        toast('Equipe ' + team.name + ' 👋');
+        break;
+      }
+      case 'comp-save': {
+        if (!client) return;
+        var existing = byId(state.competitions, String(data.get('id') || ''));
+        if (existing && existing.clientId !== client.id) return;
+        var comp = existing || { id: uid('comp'), clientId: client.id, fee: '' };
+        comp.name = String(data.get('name') || '').trim();
+        if (!comp.name) { toast('Informe o nome da competição.'); return; }
+        comp.modality = String(data.get('modality') || '').trim();
+        comp.categories = String(data.get('categories') || '').split(',')
+          .map(function (c) { return c.trim(); }).filter(Boolean);
+        comp.venue = String(data.get('venue') || '').trim();
+        comp.format = String(data.get('format') || '');
+        comp.slots = data.get('slots') === '' ? '' : Number(data.get('slots'));
+        comp.status = String(data.get('status') || 'inscricoes');
+        comp.public = !!data.get('public');
+        mutate(function () {
+          if (!existing) state.competitions.push(comp);
+          ui.orgCompId = comp.id;
+          ui.editCompId = '';
+        }, existing ? 'Competição atualizada ✅' : 'Competição criada ✅');
+        break;
+      }
+      case 'team-save': {
+        if (!client) return;
+        var comp2 = byId(state.competitions, ui.orgCompId);
+        if (!comp2 || comp2.clientId !== client.id) return;
+        var existingTeam = byId(state.teams, String(data.get('id') || ''));
+        if (existingTeam && existingTeam.clientId !== client.id) return;
+        var logoFile = data.get('logoFile');
+        var schoolId = String(data.get('schoolId') || '');
+        var school = byId(state.schools, schoolId);
+        var apply = function (logoUrl) {
+          mutate(function () {
+            var team2 = existingTeam || {
+              id: uid('team'), competitionId: comp2.id, clientId: client.id,
+              accessCode: genTeamCode(state), logo: ''
+            };
+            team2.name = String(data.get('name') || '').trim();
+            team2.category = String(data.get('category') || '').trim();
+            team2.schoolId = schoolId;
+            team2.status = String(data.get('status') || 'confirmada');
+            team2.rosterOpen = !!data.get('rosterOpen');
+            if (logoUrl) team2.logo = logoUrl;
+            else if (!existingTeam && school && school.logo) team2.logo = school.logo; // reaproveita logo da escola
+            if (!existingTeam) state.teams.push(team2);
+            ui.editTeamId = '';
+            toast(existingTeam ? 'Equipe atualizada ✅'
+              : 'Equipe criada ✅ Código do elenco: ' + team2.accessCode);
+          });
+        };
+        if (!String(data.get('name') || '').trim()) { toast('Informe o nome da equipe.'); return; }
+        if (logoFile && logoFile.size) {
+          uploadFile('teams/' + (existingTeam ? existingTeam.id : 'nova') + '/logo-' + safeName(logoFile.name), logoFile)
+            .then(apply).catch(function () { apply(''); });
+        } else apply('');
+        break;
+      }
+      case 'school-save': {
+        if (!client) return;
+        var existingSchool = byId(state.schools, String(data.get('id') || ''));
+        if (existingSchool && existingSchool.clientId !== client.id) return;
+        var sLogo = data.get('logoFile');
+        var applySchool = function (logoUrl) {
+          mutate(function () {
+            var school2 = existingSchool || { id: uid('school'), clientId: client.id, logo: '' };
+            school2.name = String(data.get('name') || '').trim();
+            if (logoUrl) {
+              school2.logo = logoUrl;
+              // Logo novo vale para as equipes da escola que ainda não têm logo próprio diferente
+              state.teams.forEach(function (t) { if (t.schoolId === school2.id && !t.logo) t.logo = logoUrl; });
+            }
+            if (!existingSchool) state.schools.push(school2);
+            ui.editSchoolId = '';
+          }, existingSchool ? 'Escola atualizada ✅' : 'Escola cadastrada ✅');
+        };
+        if (!String(data.get('name') || '').trim()) { toast('Informe o nome da escola.'); return; }
+        if (sLogo && sLogo.size) {
+          uploadFile('schools/' + (existingSchool ? existingSchool.id : 'nova') + '/logo-' + safeName(sLogo.name), sLogo)
+            .then(applySchool).catch(function () { applySchool(''); });
+        } else applySchool('');
+        break;
+      }
+      case 'generate-fixtures': {
+        if (!client) return;
+        var comp3 = byId(state.competitions, ui.orgCompId);
+        if (!comp3 || comp3.clientId !== client.id) return;
+        var category = String(data.get('category') || '');
+        var legs = Number(data.get('legs')) === 2 ? 2 : 1;
+        var venue = String(data.get('venue') || '').trim();
+        var teams = compTeams(comp3.id, category);
+        if (teams.length < 2) { toast('Cadastre pelo menos 2 equipes nesta categoria.'); return; }
+        var existingMatches = state.matches.filter(function (m) {
+          return m.competitionId === comp3.id && (m.category || '') === category;
+        });
+        if (existingMatches.length &&
+            !confirm('Já existem ' + existingMatches.length + ' jogo(s) nesta categoria. Gerar de novo substitui esses jogos e os lances deles. Continuar?')) return;
+        var rounds = roundRobin(teams.map(function (t) { return t.id; }), legs);
+        mutate(function () {
+          var removedIds = existingMatches.map(function (m) { return m.id; });
+          state.matches = state.matches.filter(function (m) { return removedIds.indexOf(m.id) < 0; });
+          state.events = state.events.filter(function (e) { return removedIds.indexOf(e.matchId) < 0; });
+          rounds.forEach(function (round, rIdx) {
+            round.forEach(function (pair) {
+              state.matches.push({
+                id: uid('match'), competitionId: comp3.id, clientId: client.id,
+                category: category, round: rIdx + 1,
+                homeId: pair.homeId, awayId: pair.awayId,
+                date: '', venue: venue || comp3.venue || '',
+                status: 'agendado', homeScore: 0, awayScore: 0
+              });
+            });
+          });
+          ui.orgCategory = category;
+        }, 'Tabela gerada: ' + rounds.length + ' rodada(s) ✅');
+        break;
+      }
+      case 'match-save': {
+        if (!client) return;
+        var comp4 = byId(state.competitions, ui.orgCompId);
+        if (!comp4 || comp4.clientId !== client.id) return;
+        var homeId = String(data.get('homeId') || ''), awayId = String(data.get('awayId') || '');
+        if (!homeId || !awayId || homeId === awayId) { toast('Escolha duas equipes diferentes.'); return; }
+        var existingMatch = byId(state.matches, String(data.get('id') || ''));
+        if (existingMatch && existingMatch.clientId !== client.id) return;
+        mutate(function () {
+          var match = existingMatch || {
+            id: uid('match'), competitionId: comp4.id, clientId: client.id,
+            status: 'agendado', homeScore: 0, awayScore: 0
+          };
+          match.category = String(data.get('category') || '').trim();
+          match.round = data.get('round') === '' ? '' : Number(data.get('round'));
+          match.homeId = homeId;
+          match.awayId = awayId;
+          match.date = String(data.get('date') || '');
+          match.venue = String(data.get('venue') || '').trim();
+          if (!existingMatch) state.matches.push(match);
+          ui.editMatchId = '';
+        }, existingMatch ? 'Jogo atualizado ✅' : 'Jogo adicionado ✅');
+        break;
+      }
+      case 'event-add': {
+        if (!client) return;
+        var live = byId(state.matches, ui.liveMatchId);
+        if (!live || live.clientId !== client.id) { toast('Selecione um jogo primeiro.'); return; }
+        var type = String(data.get('type') || 'gol');
+        var teamId = String(data.get('teamId') || '');
+        var playerId = String(data.get('playerId') || '');
+        var minute = data.get('minute') === '' ? '' : Number(data.get('minute'));
+        mutate(function () {
+          state.events.push({
+            id: uid('event'), matchId: live.id, competitionId: live.competitionId,
+            clientId: client.id, teamId: teamId, playerId: playerId, type: type, minute: minute
+          });
+          if (type === 'gol') {
+            if (teamId === live.homeId) live.homeScore = (Number(live.homeScore) || 0) + 1;
+            if (teamId === live.awayId) live.awayScore = (Number(live.awayScore) || 0) + 1;
+          }
+          if (live.status === 'agendado') live.status = 'ao-vivo';
+        }, 'Lance registrado ✅');
+        break;
+      }
+      case 'org-player-save': {
+        if (!client) return;
+        savePlayerFromForm(form, {});
+        break;
+      }
+      case 'team-player-save': {
+        var myTeam = currentTeam();
+        if (!myTeam) { toast('Entre com o código do elenco primeiro.'); return; }
+        if (myTeam.rosterOpen === false) { toast('🔒 Elenco fechado pelo organizador.'); return; }
+        savePlayerFromForm(form, { teamId: myTeam.id });
+        break;
+      }
+      case 'doc-review': {
+        if (!client) return;
+        var doc = byId(state.documents, String(data.get('id') || ''));
+        if (!doc || doc.clientId !== client.id) return;
+        var decision = submitter && submitter.value ? submitter.value : 'pendente';
+        mutate(function () {
+          doc.status = decision;
+          doc.note = String(data.get('note') || '').trim();
+        }, decision === 'aprovado' ? 'Documento aprovado ✅'
+          : decision === 'recusado' ? 'Documento recusado. A equipe verá a observação.'
+          : 'Documento voltou para pendente.');
+        break;
+      }
+    }
+  }
+
+  function handleChange(el) {
+    var kind = el.getAttribute('data-change');
+    switch (kind) {
+      case 'org-comp': ui.orgCompId = el.value; ui.orgCategory = ''; ui.liveMatchId = ''; render(); break;
+      case 'live-match': ui.liveMatchId = el.value; render(); break;
+      case 'event-team': {
+        var select = $('#eventPlayer');
+        if (select) select.innerHTML = playerOptions(el.value);
+        break;
+      }
+      case 'doc-filter-status': ui.docFilterStatus = el.value; render(); break;
+      case 'doc-filter-type': ui.docFilterType = el.value; render(); break;
+      case 'doc-filter-team': ui.docFilterTeam = el.value; render(); break;
+      case 'doc-search': ui.docSearch = el.value; render(); break;
+    }
+  }
+
+  /* ================= Render e inicialização ================= */
+  function render() {
+    $all('.nav-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-nav') === ui.view);
+    });
+    var html = ui.view === 'organizador' ? renderOrganizer()
+      : ui.view === 'equipe' ? renderTeam()
+      : renderPublic();
+    $('#app').innerHTML = html;
+  }
+
+  function applyTheme(theme) {
+    var valid = ['arena-neon', 'noite-final', 'quadra-classica', 'por-do-sol', 'oceano', 'rosa-choque'];
+    if (valid.indexOf(theme) < 0) theme = 'arena-neon';
+    document.documentElement.setAttribute('data-theme', theme);
+    var select = $('#themeSelect');
+    if (select) select.value = theme;
+    try { localStorage.setItem('pc-theme', theme); } catch (e) { /* ignora */ }
+  }
+
+  function init() {
+    applyTheme(localStorage.getItem('pc-theme') || 'arena-neon');
+    $('#themeSelect').addEventListener('change', function (e) { applyTheme(e.target.value); });
+    $all('.nav-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { ui.view = btn.getAttribute('data-nav'); render(); });
+    });
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (el) handleAction(el.getAttribute('data-action'), el);
+    });
+    document.addEventListener('submit', function (e) {
+      var form = e.target.closest ? e.target.closest('form[data-form]') : null;
+      if (!form) return;
+      e.preventDefault();
+      handleForm(form, e.submitter);
+    });
+    document.addEventListener('change', function (e) {
+      var el = e.target.closest ? e.target.closest('[data-change]') : null;
+      if (el) handleChange(el);
+    });
+
+    /* Link direto da equipe: ?elenco=CODIGO */
+    var params = new URLSearchParams(location.search);
+    var elenco = params.get('elenco');
+    if (elenco) {
+      ui.teamCode = elenco;
+      ui.view = 'equipe';
+      sessionStorage.setItem('pc-team-code', elenco);
+    } else if (sessionStorage.getItem('pc-team-code')) {
+      ui.teamCode = sessionStorage.getItem('pc-team-code');
+    }
+
+    Promise.resolve()
+      .then(function () { return window.PCStore.load(); })
+      .then(function (loaded) { state = normalize(loaded); })
+      .catch(function (err) {
+        console.error('PCStore.load', err);
+        try { state = normalize(window.PCSeed()); } catch (e) { state = EMPTY(); }
+        toast('Modo demonstração: não consegui carregar os dados salvos.');
+      })
+      .then(function () {
+        if (elenco && !currentTeam()) {
+          toast('Código do elenco do link não foi encontrado. Confira com o organizador.');
+        }
+        render();
+      });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

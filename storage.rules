@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// ============================================================================
+// Plataforma de Competições — regras do Firebase Storage
+//
+// Convenção de caminhos (o clientId é sempre o segundo trecho):
+//   logos/{clientId}/...      logotipos de escolas/equipes  -> leitura pública
+//   fotos/{clientId}/...      fotos de atletas (carteirinha) -> só admin/dono
+//   documentos/{clientId}/... documentos de atletas          -> só admin/dono
+//
+// "Dono" = usuário autenticado cujo UID está em clients/{clientId}.authUid
+// (conferido no Firestore). Admin = custom claim admin == true.
+// Cliente travado (active == false) não envia arquivo novo.
+//
+// Mesma limitação do firestore.rules: código de acesso (organizador/equipe)
+// não é autenticação. Upload por código, em produção, deve passar por
+// Cloud Functions (validar o código no servidor, gerar custom token ou URL
+// assinada de upload). Nunca abra fotos/documentos para leitura pública:
+// são dados de atletas, muitos menores de idade.
+// ============================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function clientData(clientId) {
+      return firestore.get(
+        /databases/(default)/documents/clients/$(clientId)).data;
+    }
+    function isOwner(clientId) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/clients/$(clientId))
+        && clientData(clientId).authUid == request.auth.uid;
+    }
+    function ownerIsActive(clientId) {
+      return isOwner(clientId) && clientData(clientId).active == true;
+    }
+    // Limites básicos de tamanho/tipo para upload do organizador.
+    function uploadOk(maxMB) {
+      return request.resource.size < maxMB * 1024 * 1024;
+    }
+
+    // Logos: qualquer um vê (aparecem na tabela pública); só admin/dono envia.
+    match /logos/{clientId}/{file=**} {
+      allow read: if true;
+      allow write: if isAdmin()
+        || (ownerIsActive(clientId) && uploadOk(5)
+            && request.resource.contentType.matches('image/.*'));
+      allow delete: if isAdmin() || ownerIsActive(clientId);
+    }
+
+    // Fotos de atletas: privadas.
+    match /fotos/{clientId}/{file=**} {
+      allow read: if isAdmin() || isOwner(clientId);
+      allow write: if isAdmin()
+        || (ownerIsActive(clientId) && uploadOk(10)
+            && request.resource.contentType.matches('image/.*'));
+      allow delete: if isAdmin() || ownerIsActive(clientId);
+    }
+
+    // Documentos de atletas: privados (imagem ou PDF).
+    match /documentos/{clientId}/{file=**} {
+      allow read: if isAdmin() || isOwner(clientId);
+      allow write: if isAdmin()
+        || (ownerIsActive(clientId) && uploadOk(10)
+            && (request.resource.contentType.matches('image/.*')
+                || request.resource.contentType == 'application/pdf'));
+      allow delete: if isAdmin() || ownerIsActive(clientId);
+    }
+
+    // Qualquer outro caminho: negado.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

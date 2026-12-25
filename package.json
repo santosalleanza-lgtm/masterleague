@@ -1,0 +1,9 @@
+{
+  "description": "Plataforma de Competições da MKT Prosp: vendas, plataforma do organizador e painel de gestão. HTML/CSS/JS puros, Firebase opcional.",
+  "name": "plataforma-competicoes",
+  "private": true,
+  "scripts": {
+    "check": "node --check shared/seed.js && node --check shared/store.js && node --check shared/firebase-config.example.js && node --check gestao/app.js && node --check plataforma/app.js && if [ -f shared/firebase-config.js ]; then node --check shared/firebase-config.js; fi && echo OK"
+  },
+  "version": "1.0.0"
+}

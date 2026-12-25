@@ -1,0 +1,18 @@
+# Dependências e caches
+node_modules/
+.firebase/
+.netlify/
+
+# Segredos de verdade: NUNCA commitar.
+# (shared/firebase-config.js PODE ir para o GitHub: a apiKey de app Web do
+#  Firebase só identifica o projeto; quem protege os dados são as regras
+#  firestore.rules e storage.rules. Ver README.md.)
+.env
+.env.*
+*service-account*.json
+*-firebase-adminsdk-*.json
+
+# Sistema operacional / editor
+.DS_Store
+Thumbs.db
+*.log

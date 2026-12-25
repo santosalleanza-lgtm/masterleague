@@ -1,0 +1,36 @@
+# Plataforma de Competições — MKT Prosp
+# Site estático: a raiz do repositório é publicada como está.
+#   /vendas/     página de vendas (R$ 299 único + R$ 50/mês opcional)
+#   /plataforma/ plataforma do organizador/equipes/público
+#   /gestao/     painel de gestão do Aimoré (clientes, trava, pagamentos)
+[build]
+  publish = "."
+  # Sem comando de build: HTML/CSS/JS puros.
+
+# Atalhos sem barra final.
+[[redirects]]
+  from = "/plataforma"
+  to = "/plataforma/"
+  status = 301
+
+[[redirects]]
+  from = "/gestao"
+  to = "/gestao/"
+  status = 301
+
+[[redirects]]
+  from = "/vendas"
+  to = "/vendas/"
+  status = 301
+
+# A raiz leva para a página de vendas.
+[[redirects]]
+  from = "/"
+  to = "/vendas/"
+  status = 302
+
+# Painel de gestão fora dos buscadores.
+[[headers]]
+  for = "/gestao/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
