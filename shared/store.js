@@ -9,7 +9,7 @@
  * }
  *
  * Dois modos:
- *  - DEMO (padrão): estado salvo no localStorage ('pc_state_v1'); na primeira
+ *  - DEMO (padrão): estado salvo no localStorage ('pc_state_v2'); na primeira
  *    vez, nasce do seed de shared/seed.js (window.PCSeed). Upload devolve uma
  *    data URL (só para demonstração — arquivos grandes estouram o localStorage).
  *  - FIREBASE: se window.PC_FIREBASE_CONFIG (shared/firebase-config.js) tiver
@@ -34,7 +34,7 @@
     'clients', 'competitions', 'teams', 'schools', 'players',
     'documents', 'matches', 'events', 'payments'
   ];
-  var LS_KEY = 'pc_state_v1';
+  var LS_KEY = 'pc_state_v2'; // v2: força seed corrigido (código real do cliente Liga Prime)
   var SDK_BASE = 'https://www.gstatic.com/firebasejs/10.14.1/';
 
   function isValidConfig(cfg) {

@@ -47,14 +47,14 @@
       {
         id: LIGA,
         name: 'Liga Prime',
-        responsible: 'Robert Almeida e Nunes',
+        responsible: 'Robert Almeida',
         contact: '@liga_primeoficial',
         active: true,
-        accessCode: 'ORG-DEMO-2026',
-        salePaid: false,
+        accessCode: 'ORG-E3TG-YPJ8-8R4D',
+        salePaid: true,
         maintenancePaid: false,
         maintenanceDue: '',
-        notes: 'Cliente de demonstração. Venda de R$ 299 ainda pendente no seed.',
+        notes: 'Cliente MasterLeague — condição de lançamento R$ 299 + R$ 50/mês opcional. Venda paga em 24/12/2026.',
         authUid: ''
       }
     ];
@@ -63,7 +63,7 @@
       {
         id: COMP_LIGA,
         clientId: LIGA,
-        name: 'Liga Prime — demonstração',
+        name: 'Liga Prime',
         modality: 'Futsal',
         categories: ['SUB9', 'SUB11', 'SUB15'],
         venue: 'Quadra Stochero — Alvorada/RS',
@@ -264,7 +264,7 @@
       documents: documents,
       matches: matches,
       events: events,
-      payments: []
+      payments: [{ id: 'pag-liga-prime-venda', clientId: LIGA, type: 'venda', amount: 299, paidAt: '2026-12-24', due: '' }]
     };
   };
 })();
