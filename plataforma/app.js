@@ -752,8 +752,16 @@
         h.star ? h.star.count + 'x craque do jogo' + (h.star.player ? ' · ' + teamName(h.star.player.teamId) : '') : 'Aguardando o craque do jogo') +
       card('🔥', 'Melhor ataque', h.attack && h.attack.team.name,
         h.attack ? h.attack.gf + ' gol(s) marcados' : '') +
-      card('🧱', 'Melhor defesa', h.defense && h.defense.team.name,
-        h.defense ? h.defense.ga + ' gol(s) sofridos' : '') +
+      (function () {
+        var big = state.matches.filter(function (m) {
+          return m.competitionId === compId && m.status === 'encerrado' && (!category || !m.category || m.category === category) && matchReady(m);
+        }).sort(function (a, b) {
+          var da = Math.abs((Number(a.homeScore) || 0) - (Number(a.awayScore) || 0)), db = Math.abs((Number(b.homeScore) || 0) - (Number(b.awayScore) || 0));
+          return db - da || ((Number(b.homeScore) || 0) + (Number(b.awayScore) || 0)) - ((Number(a.homeScore) || 0) + (Number(a.awayScore) || 0));
+        })[0];
+        return card('📈', 'Maior placar', big ? teamName(big.homeId) + ' ' + (Number(big.homeScore) || 0) + ' × ' + (Number(big.awayScore) || 0) + ' ' + teamName(big.awayId) : '',
+          big ? matchWhen(big) : '');
+      })() +
       card('🤝', 'Fair play', h.fairPlay && h.fairPlay.team.name,
         h.fairPlay ? h.fairPlay.yellow + ' amarelo(s) · ' + h.fairPlay.red + ' vermelho(s)' : '') +
       '</div>';
