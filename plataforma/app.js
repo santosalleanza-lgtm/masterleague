@@ -2783,17 +2783,18 @@
   }
 
   function applyTheme(theme) {
-    var valid = ['arena-neon', 'noite-final', 'quadra-classica', 'por-do-sol', 'oceano', 'rosa-choque'];
-    if (valid.indexOf(theme) < 0) theme = 'arena-neon';
-    document.documentElement.setAttribute('data-theme', theme);
-    var select = $('#themeSelect');
-    if (select) select.value = theme;
-    try { localStorage.setItem('pc-theme', theme); } catch (e) { /* ignora */ }
+    if (window.MLThemes) return window.MLThemes.apply(window, theme);
+    document.documentElement.setAttribute('data-theme', theme || 'arcade-2002');
+    return theme || 'arcade-2002';
   }
 
   function init() {
-    applyTheme(localStorage.getItem('pc-theme') || 'arena-neon');
-    $('#themeSelect').addEventListener('change', function (e) { applyTheme(e.target.value); });
+    if (window.MLThemes) {
+      applyTheme(window.MLThemes.readSaved(window));
+      window.MLThemes.initPicker(window);
+    } else {
+      applyTheme(localStorage.getItem('pc-theme') || 'arcade-2002');
+    }
     $all('.nav-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var nav = btn.getAttribute('data-nav');

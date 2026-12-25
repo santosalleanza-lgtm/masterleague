@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="arena-neon">
+<html lang="pt-BR" data-theme="arcade-2002">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -8,9 +8,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="MasterLeague MKT Prosp — tabela, jogos, artilharia, elencos e carteirinhas.">
 <title>MasterLeague · MKT Prosp</title>
-<link rel="stylesheet" href="styles.css?v=20261225075200">
-<link rel="stylesheet" href="../shared/premium.css?v=20261225075200">
-<link rel="stylesheet" href="../shared/mascot.css?v=20261225075200">
+<link rel="stylesheet" href="styles.css?v=20261225080139">
+<link rel="stylesheet" href="../shared/premium.css?v=20261225080139">
+<link rel="stylesheet" href="../shared/mascot.css?v=20261225080139">
+<link rel="stylesheet" href="../shared/themes.css?v=20261225080139">
+<script src="../shared/themes.js?v=20261225080139"></script>
 </head>
 <body>
 <header class="topbar no-print">
@@ -21,17 +23,59 @@
       <small>MKT Prosp</small>
     </div>
   </div>
-  <label class="theme-picker">
-    <span>Ambiente</span>
-    <select id="themeSelect" aria-label="Escolher ambiente visual">
-      <option value="arena-neon">Arena Neon</option>
-      <option value="noite-final">Noite de Final</option>
-      <option value="quadra-classica">Quadra Clássica</option>
-      <option value="por-do-sol">Pôr do Sol</option>
-      <option value="oceano">Oceano</option>
-      <option value="rosa-choque">Rosa Choque</option>
-    </select>
-  </label>
+  <div class="theme-picker-wrap" data-theme-picker>
+    <button type="button" class="theme-toggle" data-theme-toggle aria-haspopup="true" aria-expanded="false" aria-controls="themePanel" aria-label="Escolher tema visual da MasterLeague">
+      <span><small>🎮 Tema</small><span data-theme-current>🕹️ Arcade 2002</span></span>
+      <span aria-hidden="true">▾</span>
+    </button>
+    <section class="theme-panel" id="themePanel" data-theme-panel hidden aria-label="Temas visuais">
+      <div class="theme-panel-head">
+        <div>
+          <h2>Escolha seu jogo</h2>
+          <p>Muda cor, fonte, botões, cards, menu, tabela e espaçamento. Fica salvo neste aparelho.</p>
+        </div>
+        <span class="theme-panel-badge" data-theme-current-name>Arcade 2002</span>
+      </div>
+      <div class="theme-options" role="radiogroup" aria-label="Quatro temas da MasterLeague">
+        <button type="button" class="theme-choice active" data-theme-choice="arcade-2002" data-preview="arcade-2002" role="radio" aria-checked="true">
+          <span class="theme-preview" aria-hidden="true">
+            <span class="theme-preview-top"><span class="theme-preview-logo">ML</span><span class="theme-preview-nav"><i></i><i></i><i></i></span></span>
+            <span class="theme-preview-title">Arcade 2002</span>
+            <span class="theme-preview-lines"><i></i><i></i><i></i></span>
+            <span class="theme-preview-button">▶ Jogar</span>
+          </span>
+          <span class="theme-choice-copy"><strong>Arcade 2002 <em>clássico</em></strong><span>Botões inclinados, fonte condensada e listas compactas.</span></span>
+        </button>
+        <button type="button" class="theme-choice" data-theme-choice="neon-arena" data-preview="neon-arena" role="radio" aria-checked="false" tabindex="-1">
+          <span class="theme-preview" aria-hidden="true">
+            <span class="theme-preview-top"><span class="theme-preview-logo">ML</span><span class="theme-preview-nav"><i></i><i></i><i></i></span></span>
+            <span class="theme-preview-title">Neon Arena</span>
+            <span class="theme-preview-lines"><i></i><i></i><i></i></span>
+            <span class="theme-preview-button">Entrar na arena</span>
+          </span>
+          <span class="theme-choice-copy"><strong>Neon Arena <em>futuro</em></strong><span>Vidro neon, botões arredondados e respiro generoso.</span></span>
+        </button>
+        <button type="button" class="theme-choice" data-theme-choice="estadio-realista" data-preview="estadio-realista" role="radio" aria-checked="false" tabindex="-1">
+          <span class="theme-preview" aria-hidden="true">
+            <span class="theme-preview-top"><span class="theme-preview-logo">ML</span><span class="theme-preview-nav"><i></i><i></i><i></i></span></span>
+            <span class="theme-preview-title">Estádio Realista</span>
+            <span class="theme-preview-lines"><i></i><i></i><i></i></span>
+            <span class="theme-preview-button">Ver competição</span>
+          </span>
+          <span class="theme-choice-copy"><strong>Estádio Realista <em>dia de jogo</em></strong><span>Claro e limpo, fonte clássica e leitura confortável.</span></span>
+        </button>
+        <button type="button" class="theme-choice" data-theme-choice="retro-pixel" data-preview="retro-pixel" role="radio" aria-checked="false" tabindex="-1">
+          <span class="theme-preview" aria-hidden="true">
+            <span class="theme-preview-top"><span class="theme-preview-logo">ML</span><span class="theme-preview-nav"><i></i><i></i><i></i></span></span>
+            <span class="theme-preview-title">Retrô Pixel</span>
+            <span class="theme-preview-lines"><i></i><i></i><i></i></span>
+            <span class="theme-preview-button">Start</span>
+          </span>
+          <span class="theme-choice-copy"><strong>Retrô Pixel <em>console</em></strong><span>Quadrado, fonte de terminal e sombra pixelada.</span></span>
+        </button>
+      </div>
+    </section>
+  </div>
 </header>
 
 <nav class="main-nav no-print" aria-label="Áreas da plataforma">
@@ -60,16 +104,16 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <!-- Configuração compartilhada (opcional: sem ela, o app roda em modo demo) -->
-<script src="../shared/firebase-config.js?v=20261225075200" onerror="window.__pcSemFirebaseConfig=true"></script>
-<script src="../shared/tournament.js?v=20261225075200"></script>
-<script src="../shared/seed.js?v=20261225075200" onerror="window.__pcSemSeed=true"></script>
-<script src="../shared/store.js?v=20261225075200" onerror="window.__pcSemStore=true"></script>
-<script src="../shared/crest.js?v=20261225075200"></script>
-<script src="../shared/eligibility.js?v=20261225075200"></script>
-<script src="../shared/roster.js?v=20261225075200"></script>
-<script src="../shared/auth.js?v=20261225075200"></script>
-<script src="../shared/premium.js?v=20261225075200"></script>
-<script src="../shared/mascot.js?v=20261225075200"></script>
-<script src="app.js?v=20261225075200"></script>
+<script src="../shared/firebase-config.js?v=20261225080139" onerror="window.__pcSemFirebaseConfig=true"></script>
+<script src="../shared/tournament.js?v=20261225080139"></script>
+<script src="../shared/seed.js?v=20261225080139" onerror="window.__pcSemSeed=true"></script>
+<script src="../shared/store.js?v=20261225080139" onerror="window.__pcSemStore=true"></script>
+<script src="../shared/crest.js?v=20261225080139"></script>
+<script src="../shared/eligibility.js?v=20261225080139"></script>
+<script src="../shared/roster.js?v=20261225080139"></script>
+<script src="../shared/auth.js?v=20261225080139"></script>
+<script src="../shared/premium.js?v=20261225080139"></script>
+<script src="../shared/mascot.js?v=20261225080139"></script>
+<script src="app.js?v=20261225080139"></script>
 </body>
 </html>
