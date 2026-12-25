@@ -106,6 +106,39 @@
     }
     return fileToDataURL(file);
   }
+  /* Comprime a foto de capa antes de salvar (canvas -> JPEG ~1400px):
+     no Firebase vai pro Storage; no demo vira data URL leve no estado. */
+  function compressImage(file, maxSide, quality) {
+    return new Promise(function (resolve) {
+      if (!file || !/^image\//.test(file.type || '')) { resolve(file); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, (maxSide || 1400) / Math.max(img.naturalWidth, img.naturalHeight));
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          if (canvas.toBlob) {
+            canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', quality || 0.72);
+          } else resolve(file);
+        } catch (e) { URL.revokeObjectURL(url); resolve(file); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  /* Fundo fotográfico da competição: foto fraca atrás de véu escuro,
+     texto sempre legível por cima. Só aceita data:image, http(s) ou
+     caminho relativo simples (sem quebrar o style). */
+  function coverStyle(comp) {
+    var url = comp && String(comp.coverPhoto || '').trim();
+    if (!url || !/^(data:image\/|https?:\/\/|[\w.\/-]+$)/.test(url)) return '';
+    return ' style="background-image:linear-gradient(120deg,rgba(4,12,28,.88),rgba(4,12,28,.62) 55%,rgba(4,12,28,.78)),url(&quot;' +
+      esc(url.replace(/["\\]/g, '')) + '&quot;)"';
+  }
   function safeName(name) { return String(name || 'arquivo').replace(/[^\w.\-]+/g, '_'); }
   var toastTimer = null;
   function toast(msg) {
@@ -147,6 +180,10 @@
     Object.keys(base).forEach(function (k) { base[k] = Array.isArray(s[k]) ? s[k] : []; });
     // Compat: seed/estados antigos guardavam o código da equipe em `code`.
     base.teams.forEach(function (t) { if (!t.accessCode && t.code) t.accessCode = t.code; });
+    // Capa de exemplo da Liga Prime para estados salvos antes do coverPhoto.
+    base.competitions.forEach(function (c) {
+      if (c.id === 'comp-liga-prime-demo' && !c.coverPhoto) c.coverPhoto = 'assets/liga-prime-cover.jpg';
+    });
     return base;
   }
   /* Contas locais (fallback demo): espelho no localStorage para o login
@@ -406,14 +443,23 @@
         h.fairPlay ? h.fairPlay.yellow + ' amarelo(s) · ' + h.fairPlay.red + ' vermelho(s)' : '') +
       '</div>';
   }
-  function compHeaderHTML(comp) {
+  function compHeaderHTML(comp, menuHTML) {
     var client = byId(state.clients, comp.clientId);
-    return '<div class="hero">' + crestWallHTML(comp.id) + '<div class="hero-content"><h1>' + esc(comp.name) + '</h1>' +
+    return '<div class="hero comp-hero' + (comp.coverPhoto ? ' has-cover' : '') + '"' + coverStyle(comp) + '>' +
+      crestWallHTML(comp.id) + '<div class="hero-content"><h1>' + esc(comp.name) + '</h1>' +
       '<p>' + [comp.modality, comp.venue ? '📍 ' + comp.venue : '', comp.format,
         comp.slots ? comp.slots + ' vagas' : '', client ? 'Organização: ' + client.name : '']
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
       (compCategories(comp).length ? '<p>Categorias: ' + compCategories(comp).map(esc).join(' · ') + '</p>' : '') +
-      heroCrestsHTML(comp.id) + '</div></div>';
+      heroCrestsHTML(comp.id) + (menuHTML || '') + '</div></div>';
+  }
+  /* Menu compacto em grade: tudo visível, sem rolagem lateral escondida. */
+  function menuGridHTML(tabs, active, action, label) {
+    return '<nav class="menu-grid" aria-label="' + esc(label || 'Menu') + '">' + tabs.map(function (t) {
+      return '<button type="button" class="menu-item' + (active === t[0] ? ' active' : '') +
+        '" data-action="' + action + '" data-tab="' + t[0] + '" aria-current="' + (active === t[0]) + '">' +
+        '<span class="menu-icon" aria-hidden="true">' + t[1] + '</span><span>' + t[2] + '</span></button>';
+    }).join('') + '</nav>';
   }
 
   /* ================= Tela inicial / identificação ================= */
@@ -659,11 +705,12 @@
     var html='<section class="comp-page"><div class="comp-page-top"><button type="button" class="btn small-btn game-back" data-action="public-back">← Competições</button>'+
       '<div class="btn-row" style="margin:0"><button type="button" class="btn small-btn" data-action="favorite-comp" data-id="'+esc(comp.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir competição')+'</button>'+
       '<button type="button" class="btn small-btn" data-action="share-comp" data-id="'+esc(comp.id)+'">🔗 Compartilhar</button></div></div>';
-    html+=compHeaderHTML(comp);
+    html+=compHeaderHTML(comp,menuGridHTML(
+      [['tabela','📊','Tabela'],['jogos','⚽','Jogos'],['artilharia','👟','Artilharia'],
+       ['equipes','👕','Equipes'],['escalacao','🏟️','Escalação']],
+      ui.publicTab,'public-tab','Menu da competição'));
     html+=liveAndNextHTMLFor(comp);
     html+=categoryChips(comp,ui.publicCategory,'public-category');
-    html+='<div class="tabs game-tabs">'+[['tabela','📊 Tabela'],['jogos','⚽ Jogos'],['artilharia','👟 Artilharia'],['equipes','👕 Equipes'],['escalacao','🏟️ Escalação']].map(function(t){
-      return '<button type="button" class="tab-btn'+(ui.publicTab===t[0]?' active':'')+'" data-action="public-tab" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>';
     if(ui.publicTab==='jogos')html+='<div class="card">'+matchesHTML(comp.id,ui.publicCategory)+'</div>';
     else if(ui.publicTab==='artilharia')html+='<div class="card">'+scorersHTML(comp.id,ui.publicCategory)+'</div>';
     else if(ui.publicTab==='equipes')html+=publicTeamsHTML(comp);
@@ -706,7 +753,7 @@
     html += '<div class="grid">' + visible.map(function (c) {
       var live = state.matches.some(function (m) { return m.competitionId === c.id && m.status === 'ao-vivo'; });
       var fav=isFavorite('competitions',c.id);
-      return '<article class="card comp-card game-card">' +
+      return '<article class="card comp-card game-card' + (c.coverPhoto ? ' has-cover' : '') + '"' + coverStyle(c) + '>' +
         '<button type="button" class="comp-open" data-action="public-open" data-id="' + esc(c.id) + '">' +
         '<h3>' + esc(c.name) + (live ? ' <span class="badge live">● AO VIVO</span>' : '') + '</h3>' +
         '<p class="muted small" style="margin:0">' + [c.modality, c.venue, compCategories(c).join(' · ')].filter(Boolean).map(esc).join(' · ') + '</p>' +
@@ -739,24 +786,27 @@
     var comps = clientCompetitions(client.id);
     var comp = byId(comps, ui.orgCompId) || comps[0] || null;
     if (comp) ui.orgCompId = comp.id;
-    var tabs = [['competicoes', '🏆 Competições'], ['equipes', '👕 Equipes'], ['escolas', '🏫 Escolas'],
-      ['jogos', '⚽ Jogos e placar'], ['atletas', '🧑 Atletas'], ['documentos', '🪪 Documentos'],
-      ['carteirinhas', '🎫 Carteirinhas']];
+    var tabs = [['competicoes', '🏆', 'Competições'], ['equipes', '👕', 'Equipes'], ['escolas', '🏫', 'Escolas'],
+      ['jogos', '⚽', 'Jogos'], ['atletas', '🧑', 'Atletas'], ['documentos', '🪪', 'Documentos'],
+      ['carteirinhas', '🎫', 'Carteirinhas']];
     var html = '<div class="hero"><h1>Olá, ' + esc(client.name) + ' 👋</h1>' +
       '<p>' + [client.responsible ? 'Responsável: ' + client.responsible : '', client.contact]
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
       '<div class="btn-row"><button type="button" class="btn small-btn" data-action="org-logout">Sair</button></div></div>';
+    /* Card da competição: seletor + menu fixo em grade no topo, tudo
+       visível sem rolar de lado; foto de capa fraca de fundo. */
+    html += '<section class="card comp-control' + (comp && comp.coverPhoto ? ' has-cover' : '') + '"' +
+      (comp ? coverStyle(comp) : '') + '>';
     if (comps.length) {
-      html += '<div class="toolbar"><div class="field"><label for="orgCompSelect">Competição atual</label>' +
-        '<select id="orgCompSelect" data-change="org-comp">' +
+      html += '<div class="comp-control-head"><div class="comp-control-title">' +
+        '<small>Competição atual</small><strong>' + esc(comp ? comp.name : '') + '</strong></div>' +
+        '<label class="comp-select-wrap"><span class="sr-only">Trocar de competição</span>' +
+        '<select id="orgCompSelect" data-change="org-comp" aria-label="Trocar de competição">' +
         comps.map(function (c) {
           return '<option value="' + esc(c.id) + '"' + (comp && c.id === comp.id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
-        }).join('') + '</select></div></div>';
+        }).join('') + '</select></label></div>';
     }
-    html += '<div class="tabs">' + tabs.map(function (t) {
-      return '<button type="button" class="tab-btn' + (ui.orgTab === t[0] ? ' active' : '') +
-        '" data-action="org-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
-    }).join('') + '</div>';
+    html += menuGridHTML(tabs, ui.orgTab, 'org-tab', 'Menu do organizador') + '</section>';
     if (ui.orgTab !== 'competicoes' && ui.orgTab !== 'escolas' && !comp) {
       return html + '<div class="card empty">Crie primeiro uma competição na aba <strong>Competições</strong>.</div>';
     }
@@ -790,7 +840,13 @@
         [['inscricoes', 'Inscrições abertas'], ['em-andamento', 'Em andamento'], ['encerrada', 'Encerrada']].map(function (s) {
           return '<option value="' + s[0] + '"' + (c.status === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
         }).join('') + '</select></div>' +
-      '</div><label class="check"><input type="checkbox" name="public" value="1"' + (c.public !== false ? ' checked' : '') +
+      '<div class="field full"><label>Foto de capa da competição (fundo dos cards)</label>' +
+      (c.coverPhoto ? '<img class="cover-preview" src="' + esc(c.coverPhoto) + '" alt="Foto de capa atual">' : '') +
+      '<input name="coverFile" type="file" accept="image/*">' +
+      '<p class="muted small" style="margin:6px 0 0">Aparece fraquinha de fundo, sem cobrir o texto. ' +
+      'A foto é comprimida antes de salvar.</p>' +
+      (c.coverPhoto ? '<label class="check"><input type="checkbox" name="coverRemove" value="1"> Remover foto de capa</label>' : '') +
+      '</div></div><label class="check"><input type="checkbox" name="public" value="1"' + (c.public !== false ? ' checked' : '') +
       '> Visível na área pública</label>' +
       '<div class="btn-row"><button class="btn primary" type="submit">' + (editing ? 'Salvar alterações' : 'Criar competição') + '</button>' +
       (editing ? '<button class="btn ghost" type="button" data-action="comp-edit-cancel">Cancelar</button>' : '') +
@@ -798,7 +854,8 @@
     html += '<h2>Minhas competições (' + comps.length + ')</h2>';
     if (!comps.length) html += '<div class="card empty">Nenhuma competição criada ainda.</div>';
     html += comps.map(function (comp) {
-      return '<div class="card"><h3 style="margin-top:0">' + esc(comp.name) + ' ' +
+      return '<div class="card org-comp-card' + (comp.coverPhoto ? ' has-cover' : '') + '"' + coverStyle(comp) +
+        '><h3 style="margin-top:0">' + esc(comp.name) + ' ' +
         (comp.public === false ? '<span class="badge warn">Oculta do público</span>' : '<span class="badge ok">Pública</span>') + '</h3>' +
         '<p class="muted small">' + [comp.modality, comp.venue, comp.format,
           compCategories(comp).join(' · '), compTeams(comp.id).length + ' equipe(s)']
@@ -1203,19 +1260,17 @@
     var comp = byId(state.competitions, team.competitionId);
     var players = state.players.filter(function (p) { return p.teamId === team.id; });
     var logo = teamLogo(team);
-    var tabs = [['elenco', '👥 Meu elenco'], ['escalacao', '🏟️ Escalação'], ['tabela', '📊 Tabela'],
-      ['artilharia', '👟 Artilharia'], ['outras', '👀 Outras equipes']];
-    var html = '<div class="hero">' + (comp?crestWallHTML(comp.id):'') + '<div class="hero-content"><h1>' + crestHTML(team,'crest-lg') + ' ' +
+    var tabs = [['elenco', '👥', 'Elenco'], ['escalacao', '🏟️', 'Escalação'], ['tabela', '📊', 'Tabela'],
+      ['artilharia', '👟', 'Artilharia'], ['outras', '👀', 'Outras']];
+    var html = '<div class="hero' + (comp && comp.coverPhoto ? ' has-cover' : '') + '"' +
+      (comp ? coverStyle(comp) : '') + '>' + (comp?crestWallHTML(comp.id):'') + '<div class="hero-content"><h1>' + crestHTML(team,'crest-lg') + ' ' +
       esc(team.name) + '</h1><p>' + [comp && comp.name, team.category, players.length + ' atleta(s)']
         .filter(Boolean).map(esc).join(' · ') + '</p>' +
-      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div></div></div>';
+      '<div class="btn-row"><button type="button" class="btn small-btn" data-action="team-logout">Trocar de equipe</button></div>' +
+      menuGridHTML(tabs, ui.teamTab, 'team-tab', 'Menu da equipe') + '</div></div>';
     if (team.rosterOpen === false) {
       html += '<div class="alert locked">🔒 <strong>Elenco fechado pelo organizador.</strong> Você pode consultar tabela e artilharia, mas não consegue adicionar nem editar atletas agora.</div>';
     }
-    html += '<div class="tabs">' + tabs.map(function (t) {
-      return '<button type="button" class="tab-btn' + (ui.teamTab === t[0] ? ' active' : '') +
-        '" data-action="team-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
-    }).join('') + '</div>';
     if (!comp) return html + '<div class="card empty">A competição desta equipe não foi encontrada.</div>';
 
     if (ui.teamTab === 'elenco') {
@@ -1798,11 +1853,22 @@
         comp.slots = data.get('slots') === '' ? '' : Number(data.get('slots'));
         comp.status = String(data.get('status') || 'inscricoes');
         comp.public = !!data.get('public');
-        mutate(function () {
-          if (!existing) state.competitions.push(comp);
-          ui.orgCompId = comp.id;
-          ui.editCompId = '';
-        }, existing ? 'Competição atualizada ✅' : 'Competição criada ✅');
+        var coverFile = data.get('coverFile');
+        var finishComp = function (coverUrl) {
+          if (coverUrl) comp.coverPhoto = coverUrl;
+          else if (data.get('coverRemove')) comp.coverPhoto = '';
+          mutate(function () {
+            if (!existing) state.competitions.push(comp);
+            ui.orgCompId = comp.id;
+            ui.editCompId = '';
+          }, existing ? 'Competição atualizada ✅' : 'Competição criada ✅');
+        };
+        if (coverFile && coverFile.size) {
+          compressImage(coverFile, 1400, 0.72).then(function (blob) {
+            return uploadFile('competitions/' + comp.id + '/cover-' +
+              safeName(coverFile.name).replace(/\.[^.]+$/, '') + '.jpg', blob);
+          }).then(finishComp).catch(function () { finishComp(''); });
+        } else finishComp('');
         break;
       }
       case 'team-save': {

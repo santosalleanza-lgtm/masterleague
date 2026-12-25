@@ -10,7 +10,7 @@
  *   accounts:     [{ id, clientId, name, email, provider, passwordHash?,
  *                    authUid?, createdAt }]  (login do organizador; ver auth.js)
  *   competitions: [{ id, clientId, name, modality, categories[], venue, format,
- *                    fee, slots, status, public }],
+ *                    fee, slots, status, public, coverPhoto? }],
  *   teams:        [{ id, clientId, competitionId, schoolId, name, category,
  *                    code, coach, contact, logoUrl, public }],
  *   schools:      [{ id, clientId, name, contact, logoUrl }],
@@ -73,7 +73,10 @@
         fee: 0,
         slots: 9,
         status: 'em_andamento',
-        public: true
+        public: true,
+        // Foto de capa de exemplo enviada pelo Aimoré (fundo fraco dos cards;
+        // organizador troca/remove no formulário da competição).
+        coverPhoto: 'assets/liga-prime-cover.jpg'
       },
       {
         id: COMP_TACA,

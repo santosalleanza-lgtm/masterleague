@@ -317,3 +317,38 @@ body{background:radial-gradient(900px 500px at 50% -10%,color-mix(in srgb,var(--
 .shirt-num{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:linear-gradient(145deg,var(--accent),#087f4f);color:#fff;font-weight:950;border:2px solid rgba(255,255,255,.75)}
 .court{background:radial-gradient(ellipse at 50% 45%,rgba(255,255,255,.14),transparent 55%),repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 42px,transparent 42px 84px),linear-gradient(180deg,#1d9e57,var(--court) 55%,#075c35)}
 @media(prefers-reduced-motion:reduce){.comp-page,.live-dot{animation:none!important}}
+
+/* ---------- Menu fixo em grade dentro do card + foto de capa ---------- */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.menu-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:14px}
+.hero .menu-grid{grid-template-columns:repeat(5,1fr);gap:6px}
+.hero .menu-item{font-size:10.5px;padding-inline:1px}
+.menu-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-height:58px;padding:8px 2px;border-radius:13px;border:1px solid rgba(255,255,255,.28);
+  background:rgba(3,10,28,.55);color:#fff;font-weight:800;font-size:11.5px;line-height:1.15;
+  cursor:pointer;text-align:center;backdrop-filter:blur(8px) saturate(1.25);
+  transition:transform .18s ease,background .18s ease,border-color .18s ease}
+.menu-item:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.65)}
+.menu-item.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent);
+  box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.menu-icon{font-size:19px;line-height:1}
+@media(min-width:640px){.menu-grid{grid-template-columns:repeat(7,1fr)}
+  .comp-hero .menu-grid,.hero .menu-grid{grid-template-columns:repeat(5,1fr)}
+  .menu-item{font-size:12.5px}}
+/* Card de controle do organizador (seletor + menu no topo) */
+.comp-control{position:relative;overflow:hidden;background:var(--hero);color:#fff;border-color:rgba(255,255,255,.22)}
+.comp-control-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.comp-control-title{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.comp-control-title small{text-transform:uppercase;letter-spacing:.16em;font-size:10.5px;font-weight:900;opacity:.82}
+.comp-control-title strong{font-size:21px;font-style:italic;text-transform:uppercase;letter-spacing:-.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comp-select-wrap{flex:0 1 240px;min-width:170px}
+.comp-select-wrap select{background:rgba(3,10,28,.72);color:#fff;border-color:rgba(255,255,255,.4);font-weight:800}
+/* Foto de capa: fundo fraco com véu, nunca sobre o texto */
+.has-cover{background-size:cover;background-position:center}
+.comp-card.has-cover,.org-comp-card.has-cover{color:#fff;border-color:rgba(255,255,255,.25)}
+.comp-card.has-cover .muted,.org-comp-card.has-cover .muted{color:rgba(255,255,255,.82)}
+.comp-card.has-cover .btn,.org-comp-card.has-cover .btn{background:rgba(3,10,28,.62);color:#fff;border-color:rgba(255,255,255,.4)}
+.cover-preview{display:block;width:100%;max-height:170px;object-fit:cover;border-radius:12px;
+  border:1px solid var(--border);margin-bottom:9px}
+@media(prefers-reduced-motion:reduce){.menu-item{transition:none}.menu-item:hover{transform:none}}
