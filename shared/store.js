@@ -1,5 +1,5 @@
 /*
- * shared/store.js — Camada de dados da Plataforma de Competições.
+ * shared/store.js — Camada de dados da MasterLeague.
  *
  * Expõe: window.PCStore = {
  *   mode: 'demo' | 'firebase',

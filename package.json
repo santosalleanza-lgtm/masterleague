@@ -1,5 +1,5 @@
 {
-  "description": "Plataforma de Competições da MKT Prosp: vendas, plataforma do organizador e painel de gestão. HTML/CSS/JS puros, Firebase opcional.",
+  "description": "MasterLeague da MKT Prosp: vendas, plataforma do organizador e painel de gestão. HTML/CSS/JS puros, Firebase opcional.",
   "name": "plataforma-competicoes",
   "private": true,
   "scripts": {

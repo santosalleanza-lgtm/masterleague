@@ -1,4 +1,4 @@
-/* Plataforma de Competições MKT Prosp — app estático (sem preço no app).
+/* MasterLeague MKT Prosp — app estático (sem preço no app).
    Contrato compartilhado (../shared/): window.PCSeed() e
    window.PCStore = { mode, load():Promise<state>, save(state):Promise, upload(path,file):Promise<url> }.
    Se shared/ ainda não existir, usa um fallback demo local para o app não quebrar. */

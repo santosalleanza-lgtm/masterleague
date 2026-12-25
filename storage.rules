@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ============================================================================
-// Plataforma de Competições — regras do Firebase Storage
+// MasterLeague — regras do Firebase Storage
 //
 // Convenção de caminhos (o clientId é sempre o segundo trecho):
 //   logos/{clientId}/...      logotipos de escolas/equipes  -> leitura pública

@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ============================================================================
-// Plataforma de Competições — regras do Firestore
+// MasterLeague — regras do Firestore
 //
 // Quem é quem:
 //  - ADMIN (Aimoré/MKT Prosp): usuário do Firebase Auth com custom claim

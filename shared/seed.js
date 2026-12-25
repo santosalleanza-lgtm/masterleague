@@ -1,5 +1,5 @@
 /*
- * shared/seed.js — Estado inicial de demonstração da Plataforma de Competições.
+ * shared/seed.js — Estado inicial de demonstração da MasterLeague.
  *
  * Expõe: window.PCSeed() -> state (objeto novo a cada chamada)
  *

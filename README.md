@@ -1,4 +1,4 @@
-# Plataforma de Competições — MKT Prosp
+# MasterLeague — MKT Prosp
 
 Plataforma para organizadores de torneios e campeonatos (futsal e outras
 modalidades): inscrição de equipes por link/código, elenco e documentos dos
@@ -67,7 +67,7 @@ vale o Firebase Auth (ver abaixo).
 ```bash
 git init
 git add .
-git commit -m "Plataforma de Competições — primeira versão"
+git commit -m "MasterLeague — primeira versão"
 git branch -M main
 git remote add origin https://github.com/SEU-USUARIO/plataforma-competicoes.git
 git push -u origin main
