@@ -120,8 +120,8 @@
   var state = EMPTY();
   var ui = {
     view: 'inicio',             // inicio | publico (visitante) | organizador | equipe
-    introStage: 'welcome', // welcome | profile | credentials — abertura toda vez sem login (sem trava de sessão)
-    profile: '',                // organizador | treinador | administrador
+    introStage: 'welcome', // welcome | credentials — abertura toda vez sem login (sem trava de sessão)
+    profile: 'organizador',     // aba ativa: organizador | treinador | administrador
     accountEmail: sessionStorage.getItem('pc-account-email') || '',
     authProvider: sessionStorage.getItem('pc-auth-provider') || '',
     publicCompId: '',
@@ -440,11 +440,12 @@
       '<button class="btn primary" type="submit" style="width:100%">Criar conta e entrar</button></form></div>' +
       '</div>';
   }
-  /* ================= Abertura cinematográfica + perfis =================
+  /* ================= Abertura cinematográfica + credenciais =================
      Fluxo pedido pelo Aimoré: cartão quadrado de boas-vindas com
      transição cinematográfica (escudos de fundo, zoom/fade 3D, pula com
-     toque) -> "Quem é você?" Organizador / Treinador / Administrador do
-     app -> credenciais daquele perfil. Visitante fica discreto embaixo. */
+     toque) -> direto para a tela única de credenciais, com abas
+     Organizador / Treinador / Administrador (sem etapa de pergunta).
+     Visitante fica discreto embaixo. */
   var introTimer = null;
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -455,14 +456,14 @@
     if (reducedMotion()) return; // sem animação: cartão estático, avança no toque
     introTimer = setTimeout(function () {
       if (ui.view === 'inicio' && ui.introStage === 'welcome') {
-        ui.introStage = 'profile';
+        ui.introStage = 'credentials';
         render();
       }
     }, 3400);
   }
   function skipIntro() {
     clearTimeout(introTimer); introTimer = null;
-    ui.introStage = 'profile';
+    ui.introStage = 'credentials';
     render();
   }
   function allCrestsWallHTML() {
@@ -493,27 +494,19 @@
       visitorLinkHTML() +
       '</section>';
   }
-  function profileCardHTML(profile, icon, title, desc) {
-    return '<button type="button" class="card profile-card reveal" data-action="choose-profile" data-profile="' + profile + '">' +
-      '<span class="profile-icon" aria-hidden="true">' + icon + '</span>' +
-      '<span class="profile-text"><strong>' + title + '</strong><small>' + desc + '</small></span>' +
-      '<span class="profile-arrow" aria-hidden="true">→</span></button>';
-  }
-  function renderProfileChoice() {
-    return '<section class="ml-stage">' + allCrestsWallHTML() +
-      '<div class="ml-stage-head reveal"><p class="ml-kicker">🏆 MasterLeague</p>' +
-      '<h1 tabindex="-1" data-stage-title>Quem é você?</h1>' +
-      '<p>Escolha seu perfil para abrir suas credenciais.</p></div>' +
-      '<div class="profile-list">' +
-      profileCardHTML('organizador', '🗂️', 'Organizador?',
-        'Crio competições, equipes, tabela e placar ao vivo. Entro com e-mail e senha.') +
-      profileCardHTML('treinador', '👕', 'Treinador?',
-        'Cuido do elenco da minha equipe. Entro com minha conta ou com o código do elenco.') +
-      profileCardHTML('administrador', '🛡️', 'Administrador do app',
-        'Gestão MasterLeague: clientes, liberação/trava e pagamentos.') +
-      '</div>' + visitorLinkHTML() +
-      '<p class="visitor-link"><button type="button" class="link-btn subtle" data-action="intro-replay">↺ Rever abertura</button></p>' +
-      '</section>';
+  function profileTabsHTML() {
+    var tabs = [
+      ['organizador', '🗂️', 'Organizador'],
+      ['treinador', '👕', 'Treinador'],
+      ['administrador', '🛡️', 'Administrador']
+    ];
+    return '<div class="profile-tabs" role="tablist" aria-label="Tipo de acesso">' +
+      tabs.map(function (t) {
+        var active = ui.profile === t[0];
+        return '<button type="button" role="tab" class="profile-tab' + (active ? ' active' : '') +
+          '" data-action="profile-tab" data-profile="' + t[0] + '" aria-selected="' + active + '">' +
+          '<span aria-hidden="true">' + t[1] + '</span> ' + t[2] + '</button>';
+      }).join('') + '</div>';
   }
   function trainerFormsHTML() {
     return '<div class="grid auth-grid">' +
@@ -565,8 +558,8 @@
     var t = titles[ui.profile] || titles.organizador;
     var html = '<section class="ml-stage">' + allCrestsWallHTML() +
       '<div class="ml-stage-head reveal"><p class="ml-kicker">🏆 MasterLeague</p>' +
-      '<h1 tabindex="-1" data-stage-title>' + t[0] + ' ' + t[1] + '</h1><p>' + t[2] + '</p>' +
-      '<p><button type="button" class="link-btn" data-action="choose-profile-back">← Trocar de perfil</button></p></div>';
+      '<h1 tabindex="-1" data-stage-title>Entrar na MasterLeague</h1><p>' + t[2] + '</p></div>' +
+      profileTabsHTML();
     if (ui.profile === 'treinador') {
       var team = currentTeam();
       if (team) {
@@ -594,12 +587,12 @@
         html += authFormsHTML();
       }
     }
-    return html + visitorLinkHTML() + '</section>';
+    return html + visitorLinkHTML() +
+      '<p class="visitor-link"><button type="button" class="link-btn subtle" data-action="intro-replay">↺ Rever abertura</button></p></section>';
   }
   function renderHome() {
     if (ui.introStage === 'welcome') return renderWelcome();
-    if (ui.introStage === 'credentials') return renderCredentials();
-    return renderProfileChoice();
+    return renderCredentials();
   }
 
   /* ================= Área pública ================= */
@@ -1481,12 +1474,10 @@
       case 'go-team': ui.view = 'equipe'; render(); break;
       case 'intro-skip': skipIntro(); break;
       case 'intro-replay':
-        ui.introStage = 'welcome'; ui.profile = ''; render(); break;
-      case 'choose-profile':
+        ui.introStage = 'welcome'; ui.profile = 'organizador'; render(); break;
+      case 'profile-tab':
         ui.profile = el.getAttribute('data-profile') || 'organizador';
         ui.introStage = 'credentials'; render(); break;
-      case 'choose-profile-back':
-        ui.profile = ''; ui.introStage = 'profile'; render(); break;
       case 'org-logout': {
         var auth = firebaseAuth();
         if (auth && ui.authProvider === 'firebase') auth.signOut().catch(function () {});
@@ -1495,7 +1486,7 @@
         sessionStorage.removeItem('pc-org-client');
         sessionStorage.removeItem('pc-account-email');
         sessionStorage.removeItem('pc-auth-provider');
-        ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = '';
+        ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = 'organizador';
         render(); toast('Você saiu da área do organizador.');
         break;
       }
@@ -1504,7 +1495,7 @@
         sessionStorage.removeItem('pc-team-code');
         sessionStorage.removeItem('pc-trainer-email');
         history.replaceState(null, '', location.pathname);
-        if (ui.view === 'equipe') { ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = ''; }
+        if (ui.view === 'equipe') { ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = 'treinador'; }
         render();
         break;
       case 'comp-use': ui.orgCompId = id; ui.orgTab = 'equipes'; ui.orgCategory = ''; render(); break;
@@ -1934,7 +1925,7 @@
         clearTimeout(introTimer);
         if (nav === 'inicio') {
           ui.view = 'inicio';
-          if (ui.introStage === 'welcome') ui.introStage = 'profile';
+          if (ui.introStage === 'welcome') ui.introStage = 'credentials';
         } else if (nav === 'organizador' && !orgClient()) {
           ui.view = 'inicio'; ui.profile = 'organizador'; ui.introStage = 'credentials';
         } else if (nav === 'equipe' && !currentTeam()) {
@@ -1964,7 +1955,7 @@
     if (elenco) {
       ui.teamCode = elenco;
       ui.view = 'equipe';
-      ui.introStage = 'profile';
+      ui.introStage = 'credentials';
       sessionStorage.setItem('pc-team-code', elenco);
     } else if (sessionStorage.getItem('pc-team-code')) {
       ui.teamCode = sessionStorage.getItem('pc-team-code');
@@ -1979,7 +1970,7 @@
         toast('Modo demonstração: não consegui carregar os dados salvos.');
       })
       .then(function () {
-        if (!elenco && (orgClient() || currentTeam() || sessionStorage.getItem('pc_gestao_ok') === '1')) ui.introStage = 'profile';
+        if (!elenco && (orgClient() || currentTeam() || sessionStorage.getItem('pc_gestao_ok') === '1')) ui.introStage = 'credentials';
         if (elenco && !currentTeam()) {
           toast('Código do elenco do link não foi encontrado. Confira com o organizador.');
         }

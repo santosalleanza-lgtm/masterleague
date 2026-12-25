@@ -203,7 +203,7 @@ tr.leader .pos{background:var(--accent);color:var(--on-accent);border-color:var(
 .auth-grid .card{height:100%}
 @media(max-width:480px){.nav-btn{font-size:12.5px;padding:10px 2px}}
 
-/* ---------- Abertura cinematográfica / perfis ---------- */
+/* ---------- Abertura cinematográfica / credenciais ---------- */
 .ml-intro,.ml-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:26px;
   background:var(--hero);color:#fff;padding:clamp(18px,4vw,36px);box-shadow:var(--shadow);
   margin-bottom:14px;min-height:min(78vh,720px);display:flex;flex-direction:column;justify-content:center}
@@ -252,16 +252,15 @@ tr.leader .pos{background:var(--accent);color:var(--on-accent);border-color:var(
 .ml-stage-head h1{font-size:clamp(30px,6vw,46px);letter-spacing:-.035em;margin:4px 0}
 .ml-stage-head p{color:rgba(255,255,255,.88);margin:5px 0}
 .ml-kicker{text-transform:uppercase;letter-spacing:.2em;font-size:11px;font-weight:950;opacity:.85}
-.profile-list{display:grid;gap:12px;max-width:760px;width:100%;margin:0 auto}
-.profile-card{display:flex;align-items:center;gap:16px;width:100%;text-align:left;cursor:pointer;
-  padding:20px;border-radius:22px;color:var(--text)}
-.profile-card:hover{border-color:var(--accent)}
-.profile-card:nth-child(2){--i:1}.profile-card:nth-child(3){--i:2}
-.profile-icon{font-size:38px;line-height:1;flex:0 0 auto;filter:drop-shadow(0 10px 16px rgba(0,0,0,.32))}
-.profile-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
-.profile-text strong{font-size:clamp(20px,4.5vw,27px);letter-spacing:-.02em}
-.profile-text small{color:var(--muted);font-size:14px;line-height:1.45}
-.profile-arrow{font-size:28px;font-weight:950;color:var(--accent);flex:0 0 auto}
+.profile-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:760px;width:100%;
+  margin:0 auto 18px;padding:6px;border:1px solid rgba(255,255,255,.32);border-radius:999px;
+  background:rgba(0,0,0,.24);backdrop-filter:blur(12px) saturate(1.3)}
+.profile-tab{appearance:none;border:0;border-radius:999px;padding:12px 8px;cursor:pointer;
+  background:transparent;color:rgba(255,255,255,.82);font:inherit;font-weight:900;font-size:15px;
+  transition:transform .25s ease,background .25s ease,color .25s ease,box-shadow .25s ease}
+.profile-tab:hover{color:#fff;transform:translateY(-1px)}
+.profile-tab.active{background:#fff;color:#14213d;box-shadow:0 12px 26px rgba(0,0,0,.34)}
+.profile-tab:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .visitor-link{text-align:center;margin:16px 0 0}
 .link-btn{background:none;border:0;color:#fff;font-weight:800;cursor:pointer;padding:8px 10px;
   text-decoration:underline;text-underline-offset:4px}
@@ -269,7 +268,8 @@ tr.leader .pos{background:var(--accent);color:var(--on-accent);border-color:var(
 .admin-login-wrap{max-width:520px;width:100%;margin:0 auto}
 .ml-stage .auth-grid{width:100%}
 @media(max-width:560px){.ml-intro,.ml-stage{min-height:72vh;border-radius:22px;padding:18px 14px}
-  .profile-card{padding:17px 15px;gap:12px}.profile-icon{font-size:32px}}
+  .profile-tabs{border-radius:24px;gap:4px;padding:5px}
+  .profile-tab{font-size:12.5px;padding:11px 3px}}
 @media(prefers-reduced-motion:reduce){
   .ml-welcome-card,.ml-welcome-mark,.ml-welcome-ring,.ml-intro-glow{animation:none!important;transform:none!important}
   .ml-welcome-progress{display:none}}

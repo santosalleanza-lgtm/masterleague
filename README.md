@@ -46,17 +46,17 @@ E abrir:
 
 A plataforma abre com uma **abertura cinematográfica**: cartão quadrado
 central de boas-vindas sobre os escudos dos times (zoom/fade 3D, pula com
-toque e respeita `prefers-reduced-motion`), depois a pergunta
-**“Quem é você?”** — clicar no perfil abre as credenciais dele:
+toque e respeita `prefers-reduced-motion`), depois direto a **tela única
+de credenciais**, com abas de perfil (sem etapa de pergunta):
 
-- **Organizador?** — Entrar com e-mail e senha; no primeiro acesso, Criar
+- **Organizador** — Entrar com e-mail e senha; no primeiro acesso, Criar
   conta com nome, e-mail, senha e **código de ativação** (o
   `ORG-XXXX-XXXX-XXXX` gerado na Gestão e entregue após a venda), que
   vincula a conta ao cliente;
-- **Treinador?** — conta própria de treinador (criada com o código do
+- **Treinador** — conta própria de treinador (criada com o código do
   elenco da equipe; vários treinadores por equipe) **ou** entrar só com o
   código do elenco (`XXXX-XXXX-XXXX` ou link `?elenco=CODIGO`), sem conta;
-- **Administrador do app** — senha da Gestão MasterLeague (demo
+- **Administrador** — senha da Gestão MasterLeague (demo
   `admin123`; produção = Firebase Auth com claim admin);
 - **Visitante** (link discreto) — tabela, jogos e artilharia públicos,
   sem login.
