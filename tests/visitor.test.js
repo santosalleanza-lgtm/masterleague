@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('assert'),fs=require('fs'),path=require('path');
+const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+const app=read('plataforma/app.js'),css=read('plataforma/styles.css');
+assert.ok(app.includes('#/competicao/'),'rota hash própria da competição');
+assert.ok(app.includes('renderCompetitionPage'),'página dedicada da competição');
+assert.ok(app.includes('public-back'),'voltar para competições');
+['Tabela','Jogos','Artilharia','Equipes','Escalação'].forEach(t=>assert.ok(app.includes(t),'aba '+t));
+assert.ok(app.includes('AO VIVO agora')&&app.includes('Próximos jogos'),'ao vivo e próximos jogos');
+assert.ok(app.includes('ml-favorites')&&app.includes('Seguir competição')&&app.includes('Seguir equipe'),'seguir competição/equipe local');
+assert.ok(app.includes('share-comp')&&app.includes('navigator.share'),'compartilhar link');
+assert.ok(app.includes('public-search')&&app.includes('Buscar competição'),'busca visitante');
+assert.ok(css.includes('stadium-hero')&&css.includes('game-menu'),'visual estádio/menu game');
+assert.ok(!/Konami|Winning Eleven/i.test(app+css),'sem marcas da referência');
+console.log('visitor.test.js: página da competição e extras OK');

@@ -63,6 +63,10 @@
       '<path d="M104 150 Q160 128 216 150 L228 246 Q160 264 92 246 Z" fill="url(#mlJersey)"/>' +
       '<path d="M104 150 Q160 128 216 150 L220 182 Q160 162 100 182 Z" fill="#f2c14e"/>' +
       '<path d="M138 140 Q160 156 182 140 L176 162 Q160 172 144 162Z" fill="#0b1f15"/>' +
+      '<path d="M116 158 L128 252 M204 158 L192 252" stroke="rgba(255,255,255,.35)" stroke-width="9"/>' +
+      '<path d="M96 236 Q160 254 224 236 L228 246 Q160 264 92 246Z" fill="rgba(0,0,0,.22)"/>' +
+      '<circle cx="196" cy="196" r="13" fill="#f2c14e" stroke="#fff" stroke-width="3"/>' +
+      '<text x="196" y="201" text-anchor="middle" font-size="12" font-weight="900" fill="#123524">1</text>' +
       '<text x="160" y="222" text-anchor="middle" font-family="inherit" font-size="34" ' +
         'font-weight="900" fill="#ffffff" letter-spacing="1">ML</text>' +
       /* braço direito acenando (luva) */
@@ -98,6 +102,8 @@
         '</g>' +
         '<path d="M160 96 q5 10-3 14" fill="none" stroke="#b96f3e" stroke-width="4" stroke-linecap="round"/>' +
         '<path class="ml-smile" d="M138 122 Q160 138 182 122" fill="none" stroke="#7c3f21" stroke-width="6" stroke-linecap="round"/>' +
+        '<path d="M124 76 Q138 68 152 76 M168 76 Q182 68 196 76" fill="none" stroke="#241611" stroke-width="6" stroke-linecap="round"/>' +
+        '<path d="M132 132 Q160 146 188 132 Q182 152 160 154 Q138 152 132 132Z" fill="rgba(36,22,17,.20)"/>' +
         '<ellipse cx="122" cy="112" rx="10" ry="6" fill="#e8906a" opacity=".55"/>' +
         '<ellipse cx="198" cy="112" rx="10" ry="6" fill="#e8906a" opacity=".55"/>' +
       '</g>' +

@@ -126,7 +126,8 @@
     authProvider: sessionStorage.getItem('pc-auth-provider') || '',
     publicCompId: '',
     publicCategory: '',
-    publicTab: 'tabela',        // tabela | jogos | artilharia
+    publicTab: 'tabela',        // tabela | jogos | artilharia | equipes | escalacao
+    publicSearch: '', publicTeamId: '', publicRoute: false,
     orgClientId: sessionStorage.getItem('pc-org-client') || '',
     orgTab: 'competicoes',      // competicoes | equipes | escolas | jogos | documentos | carteirinhas | atletas
     orgCompId: '',
@@ -492,6 +493,7 @@
       '<span class="ml-welcome-kicker">MKT Prosp apresenta</span>' +
       '<span class="ml-welcome-title">Bem-vindo à<br><strong>MasterLeague</strong></span>' +
       '<span class="ml-welcome-sub">Tabela · jogos ao vivo · artilharia · elencos · carteirinhas</span>' +
+      '<span class="ml-game-menu" aria-hidden="true"><b>▶ Entrar</b><span>Competições</span><span>Ao vivo</span></span>' +
       '<span class="ml-welcome-tap">Toque para entrar →</span>' +
       '<span class="ml-welcome-progress" aria-hidden="true"><i></i></span>' +
       '</button>' +
@@ -600,38 +602,119 @@
     return renderCredentials();
   }
 
+
+  /* Favoritos locais + rota própria da competição (visitante) */
+  function favorites(){try{return JSON.parse(localStorage.getItem('ml-favorites')||'{"competitions":[],"teams":[]}')}catch(e){return{competitions:[],teams:[]}}}
+  function toggleFavorite(kind,id){var f=favorites();f[kind]=f[kind]||[];var i=f[kind].indexOf(id);if(i>=0)f[kind].splice(i,1);else f[kind].push(id);try{localStorage.setItem('ml-favorites',JSON.stringify(f))}catch(e){}return i<0}
+  function isFavorite(kind,id){return (favorites()[kind]||[]).indexOf(id)>=0}
+  function compHash(id){return '#/competicao/'+encodeURIComponent(id)}
+  function applyHashRoute(){
+    var m=String(location.hash||'').match(/^#\/competicao\/(.+)$/);
+    if(m){ui.view='publico';ui.publicRoute=true;ui.publicCompId=decodeURIComponent(m[1]);return true}
+    if(location.hash==='#/competicoes'){ui.view='publico';ui.publicRoute=false;return true}
+    ui.publicRoute=false;return false;
+  }
+  function matchTeams(m){return{home:byId(state.teams,m.homeId||m.homeTeamId),away:byId(state.teams,m.awayId||m.awayTeamId)}}
+  function publicMatchCard(m,comp){
+    var t=matchTeams(m),played=m.status==='ao-vivo'||m.status==='encerrado';
+    return '<article class="match game-match'+(m.status==='ao-vivo'?' is-live':'')+'"><div class="team-side">'+crestHTML(t.home)+'<div class="team-name">'+esc(t.home?t.home.name:'Equipe')+'</div></div>'+
+    '<div class="score">'+(played?(Number(m.homeScore)||0)+' × '+(Number(m.awayScore)||0):'×')+'</div>'+
+    '<div class="team-side away">'+crestHTML(t.away)+'<div class="team-name away">'+esc(t.away?t.away.name:'Equipe')+'</div></div>'+
+    '<div class="meta">'+statusBadge(m.status)+(comp?'<span>'+esc(comp.name)+'</span>':'')+(m.category?'<span class="badge">'+esc(m.category)+'</span>':'')+'<span>'+esc(fmtDate(m.date))+'</span>'+(m.venue?'<span>📍 '+esc(m.venue)+'</span>':'')+'</div></article>';
+  }
+  function liveAndNextHTML(){
+    var live=state.matches.filter(function(m){return m.status==='ao-vivo'});
+    var next=state.matches.filter(function(m){return m.status==='agendado'}).sort(function(a,b){return String(a.date||'9999').localeCompare(String(b.date||'9999'))}).slice(0,3);
+    var html='';
+    if(live.length)html+='<section class="live-strip"><h2><span class="live-dot"></span> AO VIVO agora</h2>'+live.map(function(m){return publicMatchCard(m,byId(state.competitions,m.competitionId))}).join('')+'</section>';
+    if(next.length)html+='<section class="card next-games"><h2 style="margin-top:0">📅 Próximos jogos</h2>'+next.map(function(m){return publicMatchCard(m,byId(state.competitions,m.competitionId))}).join('')+'</section>';
+    return html;
+  }
+  function publicTeamsHTML(comp){
+    var teams=compTeams(comp.id,ui.publicCategory);
+    if(!teams.length)return '<div class="empty">Nenhuma equipe nesta categoria ainda.</div>';
+    return '<div class="grid">'+teams.map(function(t){
+      var players=state.players.filter(function(pl){return pl.teamId===t.id});
+      var fav=isFavorite('teams',t.id);
+      return '<article class="card team-public-card">'+crestHTML(t,'crest-lg')+'<h3>'+esc(t.name)+'</h3><p class="muted small">'+esc(t.category||'')+' · '+players.length+' atleta(s)</p>'+
+      '<div class="btn-row"><button type="button" class="btn primary small-btn" data-action="public-team-lineup" data-id="'+esc(t.id)+'">🏟️ Ver escalação</button>'+
+      '<button type="button" class="btn small-btn" data-action="favorite-team" data-id="'+esc(t.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir equipe')+'</button></div></article>';
+    }).join('')+'</div>';
+  }
+  function publicLineupHTML(comp){
+    var teams=compTeams(comp.id,ui.publicCategory);
+    var team=byId(teams,ui.publicTeamId)||teams[0];
+    if(!team)return '<div class="empty">Nenhuma equipe para escalar ainda.</div>';
+    ui.publicTeamId=team.id;
+    var players=state.players.filter(function(pl){return pl.teamId===team.id});
+    return '<div class="chips">'+teams.map(function(t){return '<button type="button" class="chip'+(t.id===team.id?' active':'')+'" data-action="public-team-lineup" data-id="'+esc(t.id)+'">'+esc(t.name)+'</button>'}).join('')+'</div>'+
+      courtHTML(team,players)+
+      '<div class="card lineup-list"><h2 style="margin-top:0">👥 Elenco — '+esc(team.name)+'</h2>'+
+      (players.length?players.slice().sort(function(a,b){return(Number(a.number)||999)-(Number(b.number)||999)}).map(function(pl){
+        return '<div class="lineup-row"><span class="shirt-num">'+esc(pl.number||'•')+'</span><strong>'+esc(pl.nickname||pl.name)+'</strong><span class="muted small">'+esc(pl.position||'Atleta')+(pl.category?' · '+esc(pl.category):'')+'</span></div>';
+      }).join(''):'<div class="empty">Elenco ainda não preenchido.</div>')+'</div>';
+  }
+  function renderCompetitionPage(comp){
+    var fav=isFavorite('competitions',comp.id);
+    var html='<section class="comp-page"><div class="comp-page-top"><button type="button" class="btn small-btn game-back" data-action="public-back">← Competições</button>'+
+      '<div class="btn-row" style="margin:0"><button type="button" class="btn small-btn" data-action="favorite-comp" data-id="'+esc(comp.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir competição')+'</button>'+
+      '<button type="button" class="btn small-btn" data-action="share-comp" data-id="'+esc(comp.id)+'">🔗 Compartilhar</button></div></div>';
+    html+=compHeaderHTML(comp);
+    html+=liveAndNextHTMLFor(comp);
+    html+=categoryChips(comp,ui.publicCategory,'public-category');
+    html+='<div class="tabs game-tabs">'+[['tabela','📊 Tabela'],['jogos','⚽ Jogos'],['artilharia','👟 Artilharia'],['equipes','👕 Equipes'],['escalacao','🏟️ Escalação']].map(function(t){
+      return '<button type="button" class="tab-btn'+(ui.publicTab===t[0]?' active':'')+'" data-action="public-tab" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>';
+    if(ui.publicTab==='jogos')html+='<div class="card">'+matchesHTML(comp.id,ui.publicCategory)+'</div>';
+    else if(ui.publicTab==='artilharia')html+='<div class="card">'+scorersHTML(comp.id,ui.publicCategory)+'</div>';
+    else if(ui.publicTab==='equipes')html+=publicTeamsHTML(comp);
+    else if(ui.publicTab==='escalacao')html+=publicLineupHTML(comp);
+    else html+='<div class="card">'+standingsHTML(comp.id,ui.publicCategory)+'</div>';
+    html+=highlightsHTML(comp.id,ui.publicCategory);
+    return html+'</section>';
+  }
+  function liveAndNextHTMLFor(comp){
+    var live=state.matches.filter(function(m){return m.competitionId===comp.id&&m.status==='ao-vivo'});
+    var next=state.matches.filter(function(m){return m.competitionId===comp.id&&m.status==='agendado'}).sort(function(a,b){return String(a.date||'9999').localeCompare(String(b.date||'9999'))}).slice(0,2);
+    var html='';
+    if(live.length)html+='<section class="live-strip"><h2><span class="live-dot"></span> AO VIVO</h2>'+live.map(function(m){return publicMatchCard(m,null)}).join('')+'</section>';
+    if(next.length)html+='<section class="card next-games"><h2 style="margin-top:0">📅 Próximos jogos</h2>'+next.map(function(m){return publicMatchCard(m,null)}).join('')+'</section>';
+    return html;
+  }
+
   /* ================= Área pública ================= */
   function renderPublic() {
     var comps = state.competitions.filter(function (c) { return c.public !== false; });
-    var comp = byId(comps, ui.publicCompId) || comps[0] || null;
-    if (comp) ui.publicCompId = comp.id;
-    var html = '<div class="hero">' + (comps[0]?crestWallHTML(comps[0].id):'') + '<div class="hero-content"><h1>🏆 Competições</h1>' +
-      '<p>Acompanhe tabela, jogos ao vivo e artilharia. Toque em uma competição para ver os detalhes.</p></div></div>';
-    if (!comps.length) {
-      return html + '<div class="card empty">Nenhuma competição pública no momento. Volte em breve!</div>';
+    if (ui.publicRoute) {
+      var routed = byId(comps, ui.publicCompId);
+      if (routed) return renderCompetitionPage(routed);
     }
-    html += '<div class="grid">' + comps.map(function (c) {
+    var q = ui.publicSearch.trim().toLowerCase();
+    var visible = comps.filter(function(c){
+      if(!q)return true;
+      var teams=compTeams(c.id).map(function(t){return t.name}).join(' ');
+      return (c.name+' '+(c.modality||'')+' '+(c.venue||'')+' '+compCategories(c).join(' ')+' '+teams).toLowerCase().indexOf(q)>=0;
+    });
+    var html = '<div class="hero stadium-hero">' + (comps[0]?crestWallHTML(comps[0].id):'') +
+      '<div class="hero-content"><p class="ml-kicker">● MasterLeague ao vivo</p><h1>🏆 Competições</h1>' +
+      '<p>Escolha uma competição para abrir a página dela: tabela, jogos, artilharia, equipes e escalação.</p>'+
+      '<div class="game-menu" aria-hidden="true"><span>▶ Tabela</span><span>Jogos</span><span>Artilharia</span><span>Escalação</span></div></div></div>';
+    html += liveAndNextHTML();
+    html += '<div class="card search-card"><label for="publicSearch">🔎 Buscar competição, equipe ou local</label>'+
+      '<input id="publicSearch" type="text" data-input="public-search" placeholder="Ex.: Liga Prime, Alleanza, Stochero" value="'+esc(ui.publicSearch)+'"></div>';
+    if (!comps.length) return html + '<div class="card empty">Nenhuma competição pública no momento. Volte em breve!</div>';
+    if (!visible.length) return html + '<div class="card empty">Nada encontrado para “'+esc(ui.publicSearch)+'”.</div>';
+    html += '<div class="grid">' + visible.map(function (c) {
       var live = state.matches.some(function (m) { return m.competitionId === c.id && m.status === 'ao-vivo'; });
-      return '<button type="button" class="card comp-card" data-action="public-open" data-id="' + esc(c.id) + '">' +
+      var fav=isFavorite('competitions',c.id);
+      return '<article class="card comp-card game-card">' +
+        '<button type="button" class="comp-open" data-action="public-open" data-id="' + esc(c.id) + '">' +
         '<h3>' + esc(c.name) + (live ? ' <span class="badge live">● AO VIVO</span>' : '') + '</h3>' +
-        '<p class="muted small" style="margin:0">' +
-        [c.modality, c.venue, compCategories(c).join(' · ')].filter(Boolean).map(esc).join(' · ') + '</p>' +
+        '<p class="muted small" style="margin:0">' + [c.modality, c.venue, compCategories(c).join(' · ')].filter(Boolean).map(esc).join(' · ') + '</p>' +
         '<div class="hero-crests">' + compTeams(c.id).slice(0,6).map(function(t){return crestHTML(t,'')}).join('') + '</div>' +
         '<p class="small" style="margin:8px 0 0">' + compTeams(c.id).length + ' equipe(s) · ' +
-        state.matches.filter(function (m) { return m.competitionId === c.id; }).length + ' jogo(s)</p></button>';
+        state.matches.filter(function (m) { return m.competitionId === c.id; }).length + ' jogo(s) · <strong>Abrir página →</strong></p></button>'+
+        '<button type="button" class="btn small-btn" data-action="favorite-comp" data-id="'+esc(c.id)+'" aria-pressed="'+fav+'">'+(fav?'⭐ Seguindo':'☆ Seguir')+'</button></article>';
     }).join('') + '</div>';
-    if (!comp) return html;
-    html += compHeaderHTML(comp);
-    html += categoryChips(comp, ui.publicCategory, 'public-category');
-    html += '<div class="tabs">' +
-      [['tabela', '📊 Tabela'], ['jogos', '⚽ Jogos'], ['artilharia', '👟 Artilharia']].map(function (t) {
-        return '<button type="button" class="tab-btn' + (ui.publicTab === t[0] ? ' active' : '') +
-          '" data-action="public-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
-      }).join('') + '</div>';
-    if (ui.publicTab === 'jogos') html += '<div class="card">' + matchesHTML(comp.id, ui.publicCategory) + '</div>';
-    else if (ui.publicTab === 'artilharia') html += '<div class="card">' + scorersHTML(comp.id, ui.publicCategory) + '</div>';
-    else html += '<div class="card">' + standingsHTML(comp.id, ui.publicCategory) + '</div>';
-    html += highlightsHTML(comp.id, ui.publicCategory);
     return html;
   }
 
@@ -1191,6 +1274,7 @@
   /* Quadra animada com titulares posicionados e reservas no banco */
   function courtHTML(team, players) {
     var starters = players.filter(function (p) { return p.lineup === 'titular'; });
+    if(!starters.length) starters=players.slice(0,5); // prévia pública quando titular ainda não foi marcado
     var bench = players.filter(function (p) { return p.lineup === 'reserva'; });
     var undefined_ = players.filter(function (p) { return !p.lineup || p.lineup === 'definir'; });
     /* Posições em % (x, y): goleiro embaixo, linhas subindo. Extras entram em fileiras. */
@@ -1468,13 +1552,25 @@
     var id = el.getAttribute('data-id');
     var client = orgClient();
     switch (action) {
-      case 'public-open': ui.publicCompId = id; ui.publicCategory = ''; render(); break;
+      case 'public-open': ui.publicCompId=id;ui.publicCategory='';ui.publicTab='tabela';ui.publicRoute=true;location.hash=compHash(id);render();window.scrollTo(0,0);break;
+      case 'public-back': ui.publicRoute=false;location.hash='#/competicoes';render();window.scrollTo(0,0);break;
+      case 'public-team-lineup': ui.publicTeamId=id;ui.publicTab='escalacao';render();window.scrollTo(0,0);break;
+      case 'favorite-comp': toast(toggleFavorite('competitions',id)?'Competição seguida ⭐':'Você deixou de seguir a competição.');render();break;
+      case 'favorite-team': toast(toggleFavorite('teams',id)?'Equipe seguida ⭐':'Você deixou de seguir a equipe.');render();break;
+      case 'share-comp': {
+        var shareUrl=location.origin+location.pathname+compHash(id);
+        var shareData={title:'MasterLeague',text:'Acompanhe esta competição na MasterLeague',url:shareUrl};
+        if(navigator.share)navigator.share(shareData).catch(function(){});
+        else if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(shareUrl).then(function(){toast('Link da competição copiado 🔗')});
+        else prompt('Copie o link da competição:',shareUrl);
+        break;
+      }
       case 'public-category': ui.publicCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'public-tab': ui.publicTab = el.getAttribute('data-tab'); render(); break;
       case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
       case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
-      case 'go-visitor': clearTimeout(introTimer); ui.view = 'publico'; render(); break;
+      case 'go-visitor': clearTimeout(introTimer); ui.view='publico'; if(!applyHashRoute())location.hash='#/competicoes'; render(); break;
       case 'go-organizer': ui.view = 'organizador'; render(); break;
       case 'go-team': ui.view = 'equipe'; render(); break;
       case 'intro-skip': skipIntro(); break;
@@ -1949,6 +2045,12 @@
       e.preventDefault();
       handleForm(form, e.submitter);
     });
+    document.addEventListener('input', function(e){
+      var el=e.target.closest?e.target.closest('[data-input="public-search"]'):null;
+      if(!el)return; ui.publicSearch=el.value; var pos=el.selectionStart; render();
+      var again=$('#publicSearch'); if(again){again.focus();try{again.setSelectionRange(pos,pos)}catch(err){}}
+    });
+    window.addEventListener('hashchange',function(){applyHashRoute();render();});
     document.addEventListener('change', function (e) {
       var el = e.target.closest ? e.target.closest('[data-change]') : null;
       if (el) handleChange(el);
@@ -1966,6 +2068,7 @@
       ui.teamCode = sessionStorage.getItem('pc-team-code');
     }
 
+    applyHashRoute();
     Promise.resolve()
       .then(function () { return window.PCStore.load(); })
       .then(function (loaded) { state = normalize(loaded); mergeLocalAccounts(); })
