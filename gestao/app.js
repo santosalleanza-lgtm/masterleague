@@ -62,6 +62,9 @@
       toast('Erro ao salvar: ' + (e && e.message ? e.message : e), true);
     });
   }
+  function contaDoCliente(id) {
+    return (state.accounts || []).find(function (a) { return a.clientId === id; }) || null;
+  }
   function clientePorId(id) {
     return state.clients.find(function (c) { return c.id === id; });
   }
@@ -147,8 +150,16 @@
             (c.active ? 'LIBERADO' : 'TRAVADO') + '</span></div>' +
         '<p class="muted small">' + esc(c.responsible || '—') +
           (c.contact ? ' · ' + esc(c.contact) : '') + '</p>' +
-        '<p class="small">Código do organizador: <span class="codigo">' +
+        '<p class="small">Código de ativação: <span class="codigo">' +
           esc(c.accessCode || '(sem código)') + '</span></p>' +
+        (function () {
+          var conta = contaDoCliente(c.id);
+          return '<p class="small">Conta do organizador: ' + (conta
+            ? '<strong>' + esc(conta.email) + '</strong> (' +
+              (conta.provider === 'firebase' ? 'Firebase Auth' : 'local/demo') + ')'
+            : '<span class="muted">ainda não criada — ele cria na tela inicial com o código de ativação</span>') +
+            '</p>';
+        })() +
         '<div class="tags">' +
           '<span class="tag ' + (c.salePaid ? 'ok' : 'pend') + '">Venda ' + brl(PRECO_VENDA) +
             ': ' + (c.salePaid ? 'paga' : 'pendente') + '</span>' +
@@ -162,6 +173,9 @@
             ? '<button class="btn btn-sm btn-warn" data-acao="travar" data-id="' + esc(c.id) + '">Travar acesso</button>'
             : '<button class="btn btn-sm btn-brand" data-acao="liberar" data-id="' + esc(c.id) + '">Liberar acesso</button>') +
           '<button class="btn btn-sm" data-acao="copiar-codigo" data-id="' + esc(c.id) + '">Copiar código</button>' +
+          (contaDoCliente(c.id)
+            ? '<button class="btn btn-sm btn-warn" data-acao="desvincular-conta" data-id="' + esc(c.id) + '">Desvincular conta</button>'
+            : '') +
           '<button class="btn btn-sm" data-acao="regenerar-codigo" data-id="' + esc(c.id) + '">Regenerar código</button>' +
           (c.salePaid
             ? '<button class="btn btn-sm" data-acao="venda-pendente" data-id="' + esc(c.id) + '">Marcar venda pendente</button>'
@@ -240,6 +254,12 @@
         if (!c.accessCode) { toast('Este cliente ainda não tem código. Gere um primeiro.', true); return; }
         if (navigator.clipboard) navigator.clipboard.writeText(c.accessCode);
         toast('Código copiado: ' + c.accessCode);
+        break;
+      case 'desvincular-conta':
+        if (!confirm('Desvincular a conta de ' + c.name + '? Ele vai precisar criar a conta de novo com o código de ativação (o código atual continua valendo).')) return;
+        state.accounts = (state.accounts || []).filter(function (a) { return a.clientId !== c.id; });
+        c.authUid = '';
+        salvar('Conta de ' + c.name + ' desvinculada.');
         break;
       case 'regenerar-codigo':
         if (!confirm('Gerar um código novo para ' + c.name + '? O código atual para de funcionar.')) return;
@@ -353,7 +373,7 @@
       }
       if (!confirm('Importar o backup substitui TODOS os dados atuais. Continuar?')) return;
       state = dados;
-      ['clients', 'competitions', 'teams', 'schools', 'players', 'documents',
+      ['clients', 'accounts', 'competitions', 'teams', 'schools', 'players', 'documents',
        'matches', 'events', 'payments'].forEach(function (col) {
         if (!Array.isArray(state[col])) state[col] = [];
       });
@@ -370,6 +390,7 @@
     $('painel').hidden = false;
     window.PCStore.load().then(function (s) {
       state = s;
+      if (!Array.isArray(state.accounts)) state.accounts = [];
       render();
     }).catch(function (e) {
       toast('Erro ao carregar dados: ' + (e && e.message ? e.message : e), true);

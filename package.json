@@ -3,7 +3,8 @@
   "name": "plataforma-competicoes",
   "private": true,
   "scripts": {
-    "check": "node --check shared/seed.js && node --check shared/store.js && node --check shared/firebase-config.example.js && node --check gestao/app.js && node --check plataforma/app.js && if [ -f shared/firebase-config.js ]; then node --check shared/firebase-config.js; fi && echo OK"
+    "check": "node --check shared/seed.js && node --check shared/store.js && node --check shared/auth.js && node --check shared/firebase-config.example.js && node --check gestao/app.js && node --check plataforma/app.js && if [ -f shared/firebase-config.js ]; then node --check shared/firebase-config.js; fi && echo OK",
+    "test": "node tests/auth.test.js"
   },
   "version": "1.0.0"
 }

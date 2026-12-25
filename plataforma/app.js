@@ -7,7 +7,7 @@
 
   /* ================= Fallbacks do contrato compartilhado ================= */
   var EMPTY = function () {
-    return { clients: [], competitions: [], teams: [], schools: [], players: [], documents: [], matches: [], events: [], payments: [] };
+    return { clients: [], accounts: [], competitions: [], teams: [], schools: [], players: [], documents: [], matches: [], events: [], payments: [] };
   };
   if (typeof window.PCSeed !== 'function') {
     window.PCSeed = function () { return EMPTY(); };
@@ -119,7 +119,9 @@
   /* ================= Estado e sessão ================= */
   var state = EMPTY();
   var ui = {
-    view: 'publico',            // publico | organizador | equipe
+    view: 'inicio',             // inicio | publico (visitante) | organizador | equipe
+    accountEmail: sessionStorage.getItem('pc-account-email') || '',
+    authProvider: sessionStorage.getItem('pc-auth-provider') || '',
     publicCompId: '',
     publicCategory: '',
     publicTab: 'tabela',        // tabela | jogos | artilharia
@@ -140,7 +142,31 @@
     var base = EMPTY();
     s = s || {};
     Object.keys(base).forEach(function (k) { base[k] = Array.isArray(s[k]) ? s[k] : []; });
+    // Compat: seed/estados antigos guardavam o código da equipe em `code`.
+    base.teams.forEach(function (t) { if (!t.accessCode && t.code) t.accessCode = t.code; });
     return base;
+  }
+  /* Contas locais (fallback demo): espelho no localStorage para o login
+     funcionar no GitHub Pages mesmo se o save remoto falhar. Sem senha em
+     texto puro — só o hash de shared/auth.js. */
+  function persistLocalAccounts() {
+    try { localStorage.setItem('pc_accounts_v1', JSON.stringify(state.accounts || [])); } catch (e) { /* ignora */ }
+  }
+  function mergeLocalAccounts() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('pc_accounts_v1') || '[]');
+      (Array.isArray(saved) ? saved : []).forEach(function (a) {
+        if (a && a.email && !state.accounts.some(function (x) {
+          return window.PCAuth.normEmail(x.email) === window.PCAuth.normEmail(a.email);
+        })) state.accounts.push(a);
+      });
+    } catch (e) { /* ignora */ }
+  }
+  function saveQuiet() {
+    persistLocalAccounts();
+    return Promise.resolve(window.PCStore.save(state)).catch(function (err) {
+      console.warn('PCStore.save (auth)', err && err.message);
+    });
   }
   function save() {
     return Promise.resolve(window.PCStore.save(state)).catch(function (err) {
@@ -373,6 +399,62 @@
       '</div>';
   }
 
+  /* ================= Tela inicial / identificação ================= */
+  function authFormsHTML() {
+    return '<div class="grid auth-grid">' +
+      '<div class="card"><h2 style="margin-top:0">🔐 Entrar</h2>' +
+      '<p class="muted small">Já criou sua conta? Entre com e-mail e senha.</p>' +
+      '<form data-form="auth-login">' +
+      '<div class="field"><label for="loginEmail">E-mail <span class="req">*</span></label>' +
+      '<input id="loginEmail" name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" required></div>' +
+      '<div class="field"><label for="loginPassword">Senha <span class="req">*</span></label>' +
+      '<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Entrar</button></form></div>' +
+      '<div class="card"><h2 style="margin-top:0">✨ Criar conta</h2>' +
+      '<p class="muted small">Primeiro acesso do organizador: crie seu usuário com o código de ativação entregue após a compra.</p>' +
+      '<form data-form="auth-register">' +
+      '<div class="field"><label for="regName">Seu nome <span class="req">*</span></label>' +
+      '<input id="regName" name="name" type="text" autocomplete="name" required></div>' +
+      '<div class="field"><label for="regEmail">E-mail <span class="req">*</span></label>' +
+      '<input id="regEmail" name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" required></div>' +
+      '<div class="field"><label for="regPassword">Crie uma senha <span class="req">*</span></label>' +
+      '<input id="regPassword" name="password" type="password" autocomplete="new-password" minlength="6" required></div>' +
+      '<div class="field"><label for="regCode">Código de ativação <span class="req">*</span></label>' +
+      '<input id="regCode" name="activationCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="ORG-XXXX-XXXX-XXXX" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Criar conta e entrar</button></form></div>' +
+      '</div>';
+  }
+  function renderHome() {
+    var client = orgClient();
+    var lockedClient = byId(state.clients, ui.orgClientId);
+    var html = '<div class="hero"><h1>🏆 MasterLeague</h1>' +
+      '<p>Identifique-se para continuar: organizador entra com e-mail e senha, equipe com o código do elenco e visitante acompanha tabela e resultados.</p></div>';
+    if (lockedClient && lockedClient.active === false) {
+      html += '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' +
+        esc(lockedClient.name) + '</strong> está inativa no momento. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>';
+    }
+    if (client) {
+      html += '<div class="card"><h2 style="margin-top:0">Olá, ' + esc(client.name) + ' 👋</h2>' +
+        '<p class="muted small">' + esc(ui.accountEmail || client.responsible || '') + '</p>' +
+        '<div class="btn-row"><button type="button" class="btn primary" data-action="go-organizer">Continuar para minha área</button>' +
+        '<button type="button" class="btn ghost" data-action="org-logout">Sair</button></div></div>';
+    } else {
+      html += authFormsHTML();
+    }
+    html += '<div class="grid auth-grid">' +
+      '<div class="card"><h2 style="margin-top:0">👕 Sou uma equipe</h2>' +
+      '<p class="muted small">Digite o código do elenco que o organizador enviou (XXXX-XXXX-XXXX).</p>' +
+      '<form data-form="team-login">' +
+      '<div class="field"><label for="homeTeamCode">Código do elenco <span class="req">*</span></label>' +
+      '<input id="homeTeamCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>' +
+      '<div class="card"><h2 style="margin-top:0">👀 Sou visitante</h2>' +
+      '<p class="muted small">Veja competições, tabela, jogos ao vivo e artilharia sem precisar de conta.</p>' +
+      '<button type="button" class="btn primary" data-action="go-visitor" style="width:100%">Ver competições</button></div>' +
+      '</div>';
+    return html;
+  }
+
   /* ================= Área pública ================= */
   function renderPublic() {
     var comps = state.competitions.filter(function (c) { return c.public !== false; });
@@ -420,13 +502,10 @@
         (byId(state.clients, ui.orgClientId) && byId(state.clients, ui.orgClientId).active === false
           ? byId(state.clients, ui.orgClientId).name : '');
       return '<div class="hero"><h1>🗂️ Área do organizador</h1>' +
-        '<p>Entre com o código de acesso da sua organização para gerenciar competições, equipes, jogos e documentos.</p></div>' +
+        '<p>Entre com e-mail e senha. No primeiro acesso, crie sua conta com o código de ativação entregue após a compra.</p></div>' +
         (locked ? '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' + esc(locked) +
           '</strong> está inativa no momento e não pode operar a plataforma. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>' : '') +
-        '<div class="card"><form data-form="org-login">' +
-        '<div class="field"><label for="orgCode">Código de acesso <span class="req">*</span></label>' +
-        '<input id="orgCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Digite seu código" required></div>' +
-        '<button class="btn primary" type="submit" style="width:100%">Entrar</button></form></div>';
+        authFormsHTML();
     }
     var comps = clientCompetitions(client.id);
     var comp = byId(comps, ui.orgCompId) || comps[0] || null;
@@ -1082,6 +1161,137 @@
     });
   }
 
+  /* ================= Autenticação do organizador =================
+     Firebase Auth (e-mail/senha) quando há config + SDK; se ele estiver
+     indisponível (rede, domínio não autorizado, provedor desligado), cai
+     para a conta local com hash de shared/auth.js — é o que faz o login
+     funcionar hoje no GitHub Pages. A Gestão libera/trava pelo campo
+     active do cliente: travado não cria conta, não entra e não opera. */
+  function firebaseAuth() {
+    try {
+      if (!window.firebase || !window.firebase.auth || !window.PC_FIREBASE_CONFIG) return null;
+      var app = window.firebase.apps.length
+        ? window.firebase.app()
+        : window.firebase.initializeApp(window.PC_FIREBASE_CONFIG);
+      return app.auth();
+    } catch (e) { return null; }
+  }
+  function startOrgSession(account, client) {
+    ui.orgClientId = client.id;
+    ui.accountEmail = account.email;
+    ui.authProvider = account.provider;
+    ui.lockedClientName = '';
+    ui.orgCompId = (clientCompetitions(client.id)[0] || {}).id || '';
+    ui.view = 'organizador';
+    sessionStorage.setItem('pc-org-client', client.id);
+    sessionStorage.setItem('pc-account-email', account.email);
+    sessionStorage.setItem('pc-auth-provider', account.provider);
+    render();
+    toast('Bem-vindo(a), ' + client.name + ' 👋');
+  }
+  function linkFirebaseAccount(v, user) {
+    var account = {
+      id: uid('conta'), clientId: v.client.id, name: v.name, email: v.email,
+      provider: 'firebase', authUid: user.uid, createdAt: new Date().toISOString()
+    };
+    state.accounts.push(account);
+    v.client.authUid = user.uid;
+    if (!v.client.responsible) v.client.responsible = v.name;
+    return saveQuiet().then(function () { return { account: account, client: v.client }; });
+  }
+  function handleRegister(data) {
+    var input = {
+      name: String(data.get('name') || ''), email: String(data.get('email') || ''),
+      password: String(data.get('password') || ''),
+      activationCode: String(data.get('activationCode') || '')
+    };
+    var v;
+    try { v = window.PCAuth.validateRegistration(state, input); }
+    catch (e) { toast(e.message); return; }
+    var auth = firebaseAuth();
+    var localFallback = function () {
+      return window.PCAuth.registerLocal(state, input).then(function (r) {
+        return saveQuiet().then(function () { startOrgSession(r.account, r.client); });
+      });
+    };
+    if (!auth) { localFallback().catch(function (e) { toast(e.message); }); return; }
+    auth.createUserWithEmailAndPassword(v.email, v.password)
+      .then(function (cred) {
+        var done = function () {
+          return linkFirebaseAccount(v, cred.user).then(function (r) {
+            startOrgSession(r.account, r.client);
+          });
+        };
+        if (cred.user.updateProfile) {
+          return cred.user.updateProfile({ displayName: v.name }).catch(function () {}).then(done);
+        }
+        return done();
+      })
+      .catch(function (err) {
+        var code = (err && err.code) || '';
+        if (code === 'auth/email-already-in-use') {
+          // E-mail já existe no Firebase: se a senha confere, vincula a
+          // organização do código de ativação a essa conta.
+          auth.signInWithEmailAndPassword(v.email, v.password)
+            .then(function (cred) { return linkFirebaseAccount(v, cred.user); })
+            .then(function (r) { startOrgSession(r.account, r.client); })
+            .catch(function () { toast('Este e-mail já tem conta. Use “Entrar” com sua senha.'); });
+          return;
+        }
+        if (code === 'auth/weak-password') { toast('A senha precisa ter pelo menos 6 caracteres.'); return; }
+        if (code === 'auth/invalid-email') { toast('Informe um e-mail válido.'); return; }
+        console.warn('Firebase Auth indisponível no cadastro, usando conta local.', code);
+        localFallback().catch(function (e) { toast(e.message); });
+      });
+  }
+  function handleLogin(data) {
+    var email = window.PCAuth.normEmail(data.get('email'));
+    var password = String(data.get('password') || '');
+    var localFallback = function () {
+      return window.PCAuth.loginLocal(state, { email: email, password: password })
+        .then(function (r) { startOrgSession(r.account, r.client); })
+        .catch(function (e) { toast(e.message); });
+    };
+    var auth = firebaseAuth();
+    if (!auth) { localFallback(); return; }
+    auth.signInWithEmailAndPassword(email, password)
+      .then(function (cred) {
+        var account = state.accounts.filter(function (a) {
+          return a.authUid === cred.user.uid ||
+            window.PCAuth.normEmail(a.email) === email;
+        })[0];
+        var client = account ? window.PCAuth.clientForAccount(state, account)
+          : state.clients.filter(function (c) { return c.authUid === cred.user.uid; })[0];
+        if (!client) {
+          return auth.signOut().catch(function () {}).then(function () {
+            toast('Conta sem organização vinculada. Crie a conta com seu código de ativação.');
+          });
+        }
+        if (client.active === false) {
+          ui.lockedClientName = client.name;
+          return auth.signOut().catch(function () {}).then(function () {
+            render();
+            toast('🔒 Acesso travado: organização inativa.');
+          });
+        }
+        if (!account) {
+          account = {
+            id: uid('conta'), clientId: client.id,
+            name: cred.user.displayName || client.responsible || '',
+            email: email, provider: 'firebase', authUid: cred.user.uid,
+            createdAt: new Date().toISOString()
+          };
+          state.accounts.push(account);
+          return saveQuiet().then(function () { startOrgSession(account, client); });
+        }
+        startOrgSession(account, client);
+      })
+      .catch(function (err) {
+        console.warn('Firebase Auth não entrou, tentando conta local.', err && err.code);
+        localFallback();
+      });
+  }
+
   /* ================= Ações (cliques) ================= */
   function handleAction(action, el) {
     var id = el.getAttribute('data-id');
@@ -1093,10 +1303,20 @@
       case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
       case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
-      case 'org-logout':
+      case 'go-visitor': ui.view = 'publico'; render(); break;
+      case 'go-organizer': ui.view = 'organizador'; render(); break;
+      case 'org-logout': {
+        var auth = firebaseAuth();
+        if (auth && ui.authProvider === 'firebase') auth.signOut().catch(function () {});
         ui.orgClientId = ''; ui.lockedClientName = '';
-        sessionStorage.removeItem('pc-org-client'); render(); toast('Você saiu da área do organizador.');
+        ui.accountEmail = ''; ui.authProvider = '';
+        sessionStorage.removeItem('pc-org-client');
+        sessionStorage.removeItem('pc-account-email');
+        sessionStorage.removeItem('pc-auth-provider');
+        ui.view = 'inicio';
+        render(); toast('Você saiu da área do organizador.');
         break;
+      }
       case 'team-logout':
         ui.teamCode = ''; ui.teamEditPlayerId = '';
         sessionStorage.removeItem('pc-team-code');
@@ -1262,26 +1482,8 @@
     var data = new FormData(form);
     var client = orgClient();
     switch (kind) {
-      case 'org-login': {
-        var code = normCode(data.get('code'));
-        var found = state.clients.filter(function (c) { return normCode(c.accessCode) === code && code; })[0];
-        if (!found) { toast('Código não encontrado. Confira e tente de novo.'); return; }
-        if (found.active === false) {
-          ui.lockedClientName = found.name;
-          ui.orgClientId = '';
-          sessionStorage.removeItem('pc-org-client');
-          render();
-          toast('🔒 Acesso travado: organização inativa.');
-          return;
-        }
-        ui.lockedClientName = '';
-        ui.orgClientId = found.id;
-        sessionStorage.setItem('pc-org-client', found.id);
-        ui.orgCompId = (clientCompetitions(found.id)[0] || {}).id || '';
-        render();
-        toast('Bem-vindo(a), ' + found.name + ' 👋');
-        break;
-      }
+      case 'auth-login': handleLogin(data); break;
+      case 'auth-register': handleRegister(data); break;
       case 'team-login': {
         var tCode = normCode(data.get('code'));
         var team = state.teams.filter(function (t) { return normCode(t.accessCode) === tCode && tCode; })[0];
@@ -1289,6 +1491,7 @@
         ui.teamCode = team.accessCode;
         sessionStorage.setItem('pc-team-code', team.accessCode);
         ui.teamTab = 'elenco';
+        ui.view = 'equipe';
         render();
         toast('Equipe ' + team.name + ' 👋');
         break;
@@ -1506,7 +1709,8 @@
     });
     var html = ui.view === 'organizador' ? renderOrganizer()
       : ui.view === 'equipe' ? renderTeam()
-      : renderPublic();
+      : ui.view === 'publico' ? renderPublic()
+      : renderHome();
     $('#app').innerHTML = html;
   }
 
@@ -1553,7 +1757,7 @@
 
     Promise.resolve()
       .then(function () { return window.PCStore.load(); })
-      .then(function (loaded) { state = normalize(loaded); })
+      .then(function (loaded) { state = normalize(loaded); mergeLocalAccounts(); })
       .catch(function (err) {
         console.error('PCStore.load', err);
         try { state = normalize(window.PCSeed()); } catch (e) { state = EMPTY(); }

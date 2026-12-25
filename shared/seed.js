@@ -7,6 +7,8 @@
  * {
  *   clients:      [{ id, name, responsible, contact, active, accessCode,
  *                    salePaid, maintenancePaid, maintenanceDue, notes, authUid? }],
+ *   accounts:     [{ id, clientId, name, email, provider, passwordHash?,
+ *                    authUid?, createdAt }]  (login do organizador; ver auth.js)
  *   competitions: [{ id, clientId, name, modality, categories[], venue, format,
  *                    fee, slots, status, public }],
  *   teams:        [{ id, clientId, competitionId, schoolId, name, category,
@@ -120,7 +122,7 @@
         name: def.name,
         category: def.category,
         // Código de elenco de demonstração (trocar em produção; ver README).
-        code: 'EQUIPE-DEMO-' + String(i + 1).padStart(2, '0'),
+        accessCode: 'EQUIPE-DEMO-' + String(i + 1).padStart(2, '0'),
         coach: '',
         contact: '',
         logoUrl: '',
@@ -143,7 +145,7 @@
       schoolId: 'escola-alleanza-taca',
       name: 'Alleanza',
       category: 'SUB11',
-      code: 'EQUIPE-DEMO-TACA',
+      accessCode: 'EQUIPE-DEMO-TACA',
       coach: '',
       contact: '',
       logoUrl: '',
@@ -257,6 +259,7 @@
 
     return {
       clients: clients,
+      accounts: [],
       competitions: competitions,
       teams: teams,
       schools: schools,

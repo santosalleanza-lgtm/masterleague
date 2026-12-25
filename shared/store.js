@@ -16,7 +16,7 @@
  *    uma configuração válida, usa Firebase compat (Firestore + Storage),
  *    carregando o SDK do CDN oficial do Google se ele ainda não estiver na
  *    página. Cada coleção do estado vira uma coleção do Firestore com o
- *    mesmo nome (clients, competitions, teams, schools, players, documents,
+ *    mesmo nome (clients, accounts, competitions, teams, schools, players, documents,
  *    matches, events, payments) e o id do documento é o id do objeto.
  *    save() faz upsert de tudo e apaga o que foi removido (comparando com os
  *    ids vistos no último load/save). upload() envia para o Storage e devolve
@@ -31,7 +31,7 @@
   'use strict';
 
   var COLLECTIONS = [
-    'clients', 'competitions', 'teams', 'schools', 'players',
+    'clients', 'accounts', 'competitions', 'teams', 'schools', 'players',
     'documents', 'matches', 'events', 'payments'
   ];
   var LS_KEY = 'pc_state_v2'; // v2: força seed corrigido (código real do cliente Liga Prime)

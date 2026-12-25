@@ -140,6 +140,29 @@ service cloud.firestore {
       allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
     }
 
+    // ---- accounts: login do organizador (e-mail vinculado ao cliente) ----
+    // A conta nasce no Firebase Auth; aqui fica o vínculo e-mail <-> cliente.
+    // Senha nunca entra no Firestore. O vínculo pelo código de ativação é
+    // conferido no app na demonstração; em produção, quem deve validar o
+    // código e gravar authUid/accounts é a Cloud Function (ver limitação no
+    // topo) ou o admin na Gestão — por isso create exige authUid próprio e
+    // o cliente não consegue alterar clientId/provider/authUid depois.
+    match /accounts/{id} {
+      allow read: if isAdmin()
+        || (request.auth != null && resource.data.authUid == request.auth.uid);
+      allow create: if isAdmin()
+        || (request.auth != null
+            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.provider == 'firebase'
+            && !('passwordHash' in request.resource.data));
+      allow update: if isAdmin()
+        || (request.auth != null
+            && resource.data.authUid == request.auth.uid
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['clientId', 'provider', 'authUid', 'passwordHash']));
+      allow delete: if isAdmin();
+    }
+
     // ---- payments: financeiro da MKT Prosp; dono só lê os dele ----
     match /payments/{id} {
       allow read: if isAdmin() || isOwner(resource.data.clientId);

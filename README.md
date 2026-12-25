@@ -44,9 +44,28 @@ E abrir:
 - `http://localhost:8000/plataforma/` — plataforma (demo)
 - `http://localhost:8000/gestao/` — painel de gestão (demo)
 
+A plataforma abre numa **tela inicial de identificação**:
+
+- **Entrar** — organizador com e-mail e senha;
+- **Criar conta** — nome, e-mail, senha e **código de ativação** (o
+  `ORG-XXXX-XXXX-XXXX` gerado na Gestão e entregue após a venda), que
+  vincula a conta ao cliente;
+- **Sou uma equipe** — código do elenco (`XXXX-XXXX-XXXX` ou link
+  `?elenco=CODIGO`), sem conta;
+- **Sou visitante** — tabela, jogos e artilharia públicos, sem login.
+
+Com `shared/firebase-config.js` presente, Entrar/Criar conta usam o
+**Firebase Auth** (e-mail/senha). Se ele estiver indisponível (rede,
+domínio não autorizado, provedor desligado), o app cai para a **conta
+local** de `shared/auth.js`: senha guardada só como hash SHA-256 com salt
+(nunca texto puro) — é o fallback que faz o login funcionar no GitHub
+Pages. Cliente **travado** na Gestão não cria conta, não entra e não
+opera; **Liberar acesso** reativa. A Gestão mostra a conta vinculada de
+cada cliente e tem **Desvincular conta** para ele criar outra.
+
 No **modo demo**, os dados ficam no `localStorage` do navegador
-(chave `pc_state_v1`) e nascem do seed: cliente **Liga Prime** (código do
-organizador `ORG-DEMO-2026`), competição de demonstração SUB9/SUB11/SUB15 na
+(chave `pc_state_v2`) e nascem do seed: cliente **Liga Prime** (Robert
+Almeida, venda paga), competição SUB9/SUB11/SUB15 na
 Quadra Stochero (Alvorada/RS) com 9 equipes públicas, e a **Taça João Weren**
 na Quadra Mayer com a equipe Alleanza. Atletas, documentos, jogos e gols do
 seed são **fictícios** (marcados `demo`), só para tabela e artilharia
@@ -204,9 +223,13 @@ regras.
    vem gerado (botão *Gerar* cria outro; *Copiar código* copia para enviar).
    Deixe **liberado (ativo)** e registre a venda com o botão
    **Registrar venda paga (R$ 299)**.
-3. **Entrega:** envie ao organizador o link da plataforma e o código dele.
-   Ele cadastra a competição, as equipes recebem códigos de elenco e o
-   público acompanha tabela, jogos e artilharia sem login.
+3. **Entrega:** envie ao organizador o link da plataforma e o **código de
+   ativação** dele. Na tela inicial ele toca em **Criar conta**, informa
+   nome, e-mail, cria a senha e digita o código — a conta fica vinculada
+   ao cadastro dele e ele já entra na área do organizador. Depois disso,
+   o acesso é sempre e-mail + senha. Ele cadastra a competição, as
+   equipes recebem códigos de elenco e o público acompanha tabela, jogos
+   e artilharia sem login.
 4. **Trava:** se precisar suspender um cliente (inadimplência, fim do
    contrato), botão **Travar acesso**. Cliente travado **não opera na
    plataforma** — nas regras do Firebase ele nem consegue gravar. O botão
