@@ -120,6 +120,8 @@
   var state = EMPTY();
   var ui = {
     view: 'inicio',             // inicio | publico (visitante) | organizador | equipe
+    introStage: sessionStorage.getItem('ml-intro-seen') ? 'profile' : 'welcome', // welcome | profile | credentials
+    profile: '',                // organizador | treinador | administrador
     accountEmail: sessionStorage.getItem('pc-account-email') || '',
     authProvider: sessionStorage.getItem('pc-auth-provider') || '',
     publicCompId: '',
@@ -438,37 +440,169 @@
       '<button class="btn primary" type="submit" style="width:100%">Criar conta e entrar</button></form></div>' +
       '</div>';
   }
-  function renderHome() {
-    var client = orgClient();
-    var lockedClient = byId(state.clients, ui.orgClientId);
-    var firstComp=state.competitions[0];
-    var html = '<div class="hero">' + (firstComp?crestWallHTML(firstComp.id):'') + '<div class="hero-content"><h1>🏆 MasterLeague</h1>' +
-      '<p>Identifique-se para continuar: organizador entra com e-mail e senha, equipe com o código do elenco e visitante acompanha tabela e resultados.</p>' +
-      (firstComp?heroCrestsHTML(firstComp.id):'') + '</div></div>';
-    if (lockedClient && lockedClient.active === false) {
-      html += '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' +
-        esc(lockedClient.name) + '</strong> está inativa no momento. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>';
-    }
-    if (client) {
-      html += '<div class="card"><h2 style="margin-top:0">Olá, ' + esc(client.name) + ' 👋</h2>' +
-        '<p class="muted small">' + esc(ui.accountEmail || client.responsible || '') + '</p>' +
-        '<div class="btn-row"><button type="button" class="btn primary" data-action="go-organizer">Continuar para minha área</button>' +
-        '<button type="button" class="btn ghost" data-action="org-logout">Sair</button></div></div>';
-    } else {
-      html += authFormsHTML();
-    }
-    html += '<div class="grid auth-grid">' +
-      '<div class="card"><h2 style="margin-top:0">👕 Sou uma equipe</h2>' +
-      '<p class="muted small">Digite o código do elenco que o organizador enviou (XXXX-XXXX-XXXX).</p>' +
+  /* ================= Abertura cinematográfica + perfis =================
+     Fluxo pedido pelo Aimoré: cartão quadrado de boas-vindas com
+     transição cinematográfica (escudos de fundo, zoom/fade 3D, pula com
+     toque) -> "Quem é você?" Organizador / Treinador / Administrador do
+     app -> credenciais daquele perfil. Visitante fica discreto embaixo. */
+  var introTimer = null;
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function scheduleIntro() {
+    clearTimeout(introTimer); introTimer = null;
+    if (ui.view !== 'inicio' || ui.introStage !== 'welcome') return;
+    if (reducedMotion()) { ui.introStage = 'profile'; return; }
+    introTimer = setTimeout(function () {
+      if (ui.view === 'inicio' && ui.introStage === 'welcome') {
+        ui.introStage = 'profile';
+        sessionStorage.setItem('ml-intro-seen', '1');
+        render();
+      }
+    }, 3400);
+  }
+  function skipIntro() {
+    clearTimeout(introTimer); introTimer = null;
+    ui.introStage = 'profile';
+    sessionStorage.setItem('ml-intro-seen', '1');
+    render();
+  }
+  function allCrestsWallHTML() {
+    var teams = state.teams.slice(0, 9).map(function (t) {
+      var c = {}; Object.keys(t).forEach(function (k) { c[k] = t[k]; });
+      c.logo = teamLogo(t); return c;
+    });
+    return window.MLCrest ? window.MLCrest.watermark(teams) : '';
+  }
+  function visitorLinkHTML() {
+    return '<p class="visitor-link"><button type="button" class="link-btn" data-action="go-visitor">' +
+      '👀 Só quero acompanhar como visitante</button></p>';
+  }
+  function renderWelcome() {
+    return '<section class="ml-intro" aria-label="Boas-vindas à MasterLeague">' +
+      allCrestsWallHTML() +
+      '<div class="ml-intro-glow" aria-hidden="true"></div>' +
+      '<button type="button" class="ml-welcome-card" data-action="intro-skip" ' +
+      'aria-label="Bem-vindo à MasterLeague. Toque para continuar.">' +
+      '<span class="ml-welcome-ring" aria-hidden="true"></span>' +
+      '<span class="ml-welcome-mark" aria-hidden="true">🏆</span>' +
+      '<span class="ml-welcome-kicker">MKT Prosp apresenta</span>' +
+      '<span class="ml-welcome-title">Bem-vindo à<br><strong>MasterLeague</strong></span>' +
+      '<span class="ml-welcome-sub">Tabela · jogos ao vivo · artilharia · elencos · carteirinhas</span>' +
+      '<span class="ml-welcome-tap">Toque para entrar →</span>' +
+      '<span class="ml-welcome-progress" aria-hidden="true"><i></i></span>' +
+      '</button>' +
+      visitorLinkHTML() +
+      '</section>';
+  }
+  function profileCardHTML(profile, icon, title, desc) {
+    return '<button type="button" class="card profile-card reveal" data-action="choose-profile" data-profile="' + profile + '">' +
+      '<span class="profile-icon" aria-hidden="true">' + icon + '</span>' +
+      '<span class="profile-text"><strong>' + title + '</strong><small>' + desc + '</small></span>' +
+      '<span class="profile-arrow" aria-hidden="true">→</span></button>';
+  }
+  function renderProfileChoice() {
+    return '<section class="ml-stage">' + allCrestsWallHTML() +
+      '<div class="ml-stage-head reveal"><p class="ml-kicker">🏆 MasterLeague</p>' +
+      '<h1 tabindex="-1" data-stage-title>Quem é você?</h1>' +
+      '<p>Escolha seu perfil para abrir suas credenciais.</p></div>' +
+      '<div class="profile-list">' +
+      profileCardHTML('organizador', '🗂️', 'Organizador?',
+        'Crio competições, equipes, tabela e placar ao vivo. Entro com e-mail e senha.') +
+      profileCardHTML('treinador', '👕', 'Treinador?',
+        'Cuido do elenco da minha equipe. Entro com minha conta ou com o código do elenco.') +
+      profileCardHTML('administrador', '🛡️', 'Administrador do app',
+        'Gestão MasterLeague: clientes, liberação/trava e pagamentos.') +
+      '</div>' + visitorLinkHTML() +
+      '<p class="visitor-link"><button type="button" class="link-btn subtle" data-action="intro-replay">↺ Rever abertura</button></p>' +
+      '</section>';
+  }
+  function trainerFormsHTML() {
+    return '<div class="grid auth-grid">' +
+      '<div class="card auth-card"><h2 style="margin-top:0">🔐 Entrar com minha conta</h2>' +
+      '<p class="muted small">Treinador que já criou conta: e-mail e senha, sem código.</p>' +
+      '<form data-form="trainer-login">' +
+      '<div class="field"><label for="trainerEmail">E-mail <span class="req">*</span></label>' +
+      '<input id="trainerEmail" name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" required></div>' +
+      '<div class="field"><label for="trainerPassword">Senha <span class="req">*</span></label>' +
+      '<input id="trainerPassword" name="password" type="password" autocomplete="current-password" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>' +
+      '<div class="card auth-card"><h2 style="margin-top:0">✨ Criar conta de treinador</h2>' +
+      '<p class="muted small">Primeiro acesso: crie seu usuário com o código do elenco que o organizador enviou.</p>' +
+      '<form data-form="trainer-register">' +
+      '<div class="field"><label for="trainerName">Seu nome <span class="req">*</span></label>' +
+      '<input id="trainerName" name="name" type="text" autocomplete="name" required></div>' +
+      '<div class="field"><label for="trainerRegEmail">E-mail <span class="req">*</span></label>' +
+      '<input id="trainerRegEmail" name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" required></div>' +
+      '<div class="field"><label for="trainerRegPassword">Crie uma senha <span class="req">*</span></label>' +
+      '<input id="trainerRegPassword" name="password" type="password" autocomplete="new-password" minlength="6" required></div>' +
+      '<div class="field"><label for="trainerTeamCode">Código do elenco <span class="req">*</span></label>' +
+      '<input id="trainerTeamCode" name="teamCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Criar conta e entrar</button></form></div>' +
+      '<div class="card auth-card"><h2 style="margin-top:0">⚡ Entrar só com o código</h2>' +
+      '<p class="muted small">Sem criar conta: digite o código do elenco (XXXX-XXXX-XXXX).</p>' +
       '<form data-form="team-login">' +
       '<div class="field"><label for="homeTeamCode">Código do elenco <span class="req">*</span></label>' +
       '<input id="homeTeamCode" name="code" type="text" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required></div>' +
       '<button class="btn primary" type="submit" style="width:100%">Entrar na minha equipe</button></form></div>' +
-      '<div class="card"><h2 style="margin-top:0">👀 Sou visitante</h2>' +
-      '<p class="muted small">Veja competições, tabela, jogos ao vivo e artilharia sem precisar de conta.</p>' +
-      '<button type="button" class="btn primary" data-action="go-visitor" style="width:100%">Ver competições</button></div>' +
       '</div>';
-    return html;
+  }
+  function adminFormHTML() {
+    return '<div class="admin-login-wrap"><div class="card auth-card">' +
+      '<h2 style="margin-top:0">🛡️ Gestão MasterLeague</h2>' +
+      '<p class="muted small">Área do administrador do app (MKT Prosp): clientes, liberação/trava, venda e manutenção.</p>' +
+      '<form data-form="admin-login">' +
+      '<div class="field"><label for="adminPassword">Senha de administrador <span class="req">*</span></label>' +
+      '<input id="adminPassword" name="password" type="password" autocomplete="current-password" required></div>' +
+      '<button class="btn primary" type="submit" style="width:100%">Entrar na gestão</button></form>' +
+      '<p class="muted small">Em produção, o acesso é pelo Firebase Auth com claim de administrador.</p>' +
+      '</div></div>';
+  }
+  function renderCredentials() {
+    var titles = {
+      organizador: ['🗂️', 'Organizador', 'Entre com e-mail e senha. No primeiro acesso, crie sua conta com o código de ativação.'],
+      treinador: ['👕', 'Treinador', 'Entre com sua conta de treinador ou só com o código do elenco da sua equipe.'],
+      administrador: ['🛡️', 'Administrador do app', 'Credenciais da Gestão MasterLeague.']
+    };
+    var t = titles[ui.profile] || titles.organizador;
+    var html = '<section class="ml-stage">' + allCrestsWallHTML() +
+      '<div class="ml-stage-head reveal"><p class="ml-kicker">🏆 MasterLeague</p>' +
+      '<h1 tabindex="-1" data-stage-title>' + t[0] + ' ' + t[1] + '</h1><p>' + t[2] + '</p>' +
+      '<p><button type="button" class="link-btn" data-action="choose-profile-back">← Trocar de perfil</button></p></div>';
+    if (ui.profile === 'treinador') {
+      var team = currentTeam();
+      if (team) {
+        html += '<div class="card"><h2 style="margin-top:0">' + crestHTML(team) + esc(team.name) + '</h2>' +
+          '<p class="muted small">Você já está identificado nesta equipe neste aparelho.</p>' +
+          '<div class="btn-row"><button type="button" class="btn primary" data-action="go-team">Continuar para minha equipe</button>' +
+          '<button type="button" class="btn ghost" data-action="team-logout">Trocar de equipe</button></div></div>';
+      }
+      html += trainerFormsHTML();
+    } else if (ui.profile === 'administrador') {
+      html += adminFormHTML();
+    } else {
+      var client = orgClient();
+      var lockedClient = byId(state.clients, ui.orgClientId);
+      if (lockedClient && lockedClient.active === false) {
+        html += '<div class="alert locked">🔒 <strong>Acesso travado.</strong> A organização <strong>' +
+          esc(lockedClient.name) + '</strong> está inativa no momento. Fale com a MKT Prosp para regularizar e liberar o acesso.</div>';
+      }
+      if (client) {
+        html += '<div class="card"><h2 style="margin-top:0">Olá, ' + esc(client.name) + ' 👋</h2>' +
+          '<p class="muted small">' + esc(ui.accountEmail || client.responsible || '') + '</p>' +
+          '<div class="btn-row"><button type="button" class="btn primary" data-action="go-organizer">Continuar para minha área</button>' +
+          '<button type="button" class="btn ghost" data-action="org-logout">Sair</button></div></div>';
+      } else {
+        html += authFormsHTML();
+      }
+    }
+    return html + visitorLinkHTML() + '</section>';
+  }
+  function renderHome() {
+    if (ui.introStage === 'welcome' && reducedMotion()) ui.introStage = 'profile';
+    if (ui.introStage === 'welcome') return renderWelcome();
+    if (ui.introStage === 'credentials') return renderCredentials();
+    return renderProfileChoice();
   }
 
   /* ================= Área pública ================= */
@@ -1208,7 +1342,7 @@
   }
   function linkFirebaseAccount(v, user) {
     var account = {
-      id: uid('conta'), clientId: v.client.id, name: v.name, email: v.email,
+      id: uid('conta'), role: 'organizador', clientId: v.client.id, name: v.name, email: v.email,
       provider: 'firebase', authUid: user.uid, createdAt: new Date().toISOString()
     };
     state.accounts.push(account);
@@ -1293,7 +1427,7 @@
         }
         if (!account) {
           account = {
-            id: uid('conta'), clientId: client.id,
+            id: uid('conta'), role: 'organizador', clientId: client.id,
             name: cred.user.displayName || client.responsible || '',
             email: email, provider: 'firebase', authUid: cred.user.uid,
             createdAt: new Date().toISOString()
@@ -1309,6 +1443,31 @@
       });
   }
 
+
+  function startTrainerSession(account, team) {
+    ui.teamCode = team.accessCode || team.code || '';
+    ui.teamTab = 'elenco';
+    ui.view = 'equipe';
+    sessionStorage.setItem('pc-team-code', ui.teamCode);
+    if (account && account.email) sessionStorage.setItem('pc-trainer-email', account.email);
+    render();
+    toast('Bem-vindo(a) à equipe ' + team.name + ' 👋');
+  }
+  function handleTrainerRegister(data) {
+    window.PCAuth.registerTrainerLocal(state, {
+      name: String(data.get('name') || ''), email: String(data.get('email') || ''),
+      password: String(data.get('password') || ''), teamCode: String(data.get('teamCode') || '')
+    }).then(function (r) {
+      return saveQuiet().then(function () { startTrainerSession(r.account, r.team); });
+    }).catch(function (e) { toast(e.message); });
+  }
+  function handleTrainerLogin(data) {
+    window.PCAuth.loginTrainerLocal(state, {
+      email: String(data.get('email') || ''), password: String(data.get('password') || '')
+    }).then(function (r) { startTrainerSession(r.account, r.team); })
+      .catch(function (e) { toast(e.message); });
+  }
+
   /* ================= Ações (cliques) ================= */
   function handleAction(action, el) {
     var id = el.getAttribute('data-id');
@@ -1320,8 +1479,18 @@
       case 'org-tab': ui.orgTab = el.getAttribute('data-tab'); render(); break;
       case 'org-category': ui.orgCategory = el.getAttribute('data-category') || ''; render(); break;
       case 'team-tab': ui.teamTab = el.getAttribute('data-tab'); render(); break;
-      case 'go-visitor': ui.view = 'publico'; render(); break;
+      case 'go-visitor': clearTimeout(introTimer); ui.view = 'publico'; render(); break;
       case 'go-organizer': ui.view = 'organizador'; render(); break;
+      case 'go-team': ui.view = 'equipe'; render(); break;
+      case 'intro-skip': skipIntro(); break;
+      case 'intro-replay':
+        ui.introStage = 'welcome'; ui.profile = '';
+        sessionStorage.removeItem('ml-intro-seen'); render(); break;
+      case 'choose-profile':
+        ui.profile = el.getAttribute('data-profile') || 'organizador';
+        ui.introStage = 'credentials'; render(); break;
+      case 'choose-profile-back':
+        ui.profile = ''; ui.introStage = 'profile'; render(); break;
       case 'org-logout': {
         var auth = firebaseAuth();
         if (auth && ui.authProvider === 'firebase') auth.signOut().catch(function () {});
@@ -1330,14 +1499,16 @@
         sessionStorage.removeItem('pc-org-client');
         sessionStorage.removeItem('pc-account-email');
         sessionStorage.removeItem('pc-auth-provider');
-        ui.view = 'inicio';
+        ui.view = 'inicio'; ui.introStage = 'profile'; ui.profile = '';
         render(); toast('Você saiu da área do organizador.');
         break;
       }
       case 'team-logout':
         ui.teamCode = ''; ui.teamEditPlayerId = '';
         sessionStorage.removeItem('pc-team-code');
+        sessionStorage.removeItem('pc-trainer-email');
         history.replaceState(null, '', location.pathname);
+        if (ui.view === 'equipe') { ui.view = 'inicio'; ui.introStage = 'profile'; ui.profile = ''; }
         render();
         break;
       case 'comp-use': ui.orgCompId = id; ui.orgTab = 'equipes'; ui.orgCategory = ''; render(); break;
@@ -1501,6 +1672,17 @@
     switch (kind) {
       case 'auth-login': handleLogin(data); break;
       case 'auth-register': handleRegister(data); break;
+      case 'trainer-login': handleTrainerLogin(data); break;
+      case 'trainer-register': handleTrainerRegister(data); break;
+      case 'admin-login': {
+        /* Mesma trava de demonstração de gestao/app.js (SENHA_DEMO); em
+           produção quem protege é o Firebase Auth claim admin + rules. */
+        if (String(data.get('password') || '') === 'admin123') {
+          sessionStorage.setItem('pc_gestao_ok', '1');
+          location.href = '../gestao/';
+        } else toast('Senha de administrador incorreta.');
+        break;
+      }
       case 'team-login': {
         var tCode = normCode(data.get('code'));
         var team = state.teams.filter(function (t) { return normCode(t.accessCode) === tCode && tCode; })[0];
@@ -1729,6 +1911,13 @@
       : ui.view === 'publico' ? renderPublic()
       : renderHome();
     $('#app').innerHTML = html;
+    scheduleIntro();
+    if (ui.view === 'inicio' && ui.introStage !== 'welcome') {
+      var title = $('[data-stage-title]');
+      if (title && document.activeElement && document.activeElement.tagName === 'BODY') {
+        title.focus({ preventScroll: true });
+      }
+    }
   }
 
   function applyTheme(theme) {
@@ -1744,7 +1933,19 @@
     applyTheme(localStorage.getItem('pc-theme') || 'arena-neon');
     $('#themeSelect').addEventListener('change', function (e) { applyTheme(e.target.value); });
     $all('.nav-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () { ui.view = btn.getAttribute('data-nav'); render(); });
+      btn.addEventListener('click', function () {
+        var nav = btn.getAttribute('data-nav');
+        clearTimeout(introTimer);
+        if (nav === 'inicio') {
+          ui.view = 'inicio';
+          if (ui.introStage === 'welcome') ui.introStage = 'profile';
+        } else if (nav === 'organizador' && !orgClient()) {
+          ui.view = 'inicio'; ui.profile = 'organizador'; ui.introStage = 'credentials';
+        } else if (nav === 'equipe' && !currentTeam()) {
+          ui.view = 'inicio'; ui.profile = 'treinador'; ui.introStage = 'credentials';
+        } else ui.view = nav;
+        render();
+      });
     });
     document.addEventListener('click', function (e) {
       var el = e.target.closest ? e.target.closest('[data-action]') : null;
@@ -1767,6 +1968,7 @@
     if (elenco) {
       ui.teamCode = elenco;
       ui.view = 'equipe';
+      ui.introStage = 'profile';
       sessionStorage.setItem('pc-team-code', elenco);
     } else if (sessionStorage.getItem('pc-team-code')) {
       ui.teamCode = sessionStorage.getItem('pc-team-code');

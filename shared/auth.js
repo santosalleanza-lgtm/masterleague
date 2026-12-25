@@ -8,6 +8,8 @@
  *   findClientByActivation(clients, codigo) -> client|null
  *   registerLocal(state, {name,email,password,activationCode}) -> Promise<{account,client}>
  *   loginLocal(state, {email,password}) -> Promise<{account,client}>
+ *   registerTrainerLocal(state, {name,email,password,teamCode}) -> Promise<{account,team}>
+ *   loginTrainerLocal(state, {email,password}) -> Promise<{account,team}>
  *   clientForAccount(state, account) -> client|null
  *
  * Senha NUNCA é guardada em texto puro: só hash SHA-256 com salt aleatório
@@ -15,8 +17,12 @@
  * autentica é o Firebase Auth (e-mail/senha) e quem protege os dados são
  * firestore.rules — o hash local não substitui isso.
  *
- * Conta: { id, clientId, name, email, provider: 'local'|'firebase',
- *          passwordHash? (só local), authUid? (só firebase), createdAt }
+ * Conta: { id, role: 'organizador'|'treinador', clientId (organizador),
+ *          teamId/competitionId (treinador), name, email,
+ *          provider: 'local'|'firebase', passwordHash? (só local),
+ *          authUid? (só firebase), createdAt }
+ * Treinador cria conta com o código do elenco da equipe dele; vários
+ * treinadores podem ter conta na mesma equipe (e-mail único no app).
  * O código de ativação é o accessCode do cliente gerado na Gestão e
  * entregue após a venda; criar a conta vincula e-mail <-> cliente.
  */
@@ -114,7 +120,7 @@
     if (findAccountByEmail(state, email)) {
       throw fail('Este e-mail já tem conta. Use “Entrar” com sua senha.');
     }
-    var linked = accountsOf(state).filter(function (a) { return a.clientId === client.id; })[0];
+    var linked = accountsOf(state).filter(function (a) { return a.role !== 'treinador' && a.clientId === client.id; })[0];
     if (linked && normEmail(linked.email) !== email) {
       throw fail('Este código já foi ativado com outro e-mail. Entre com ele ou fale com a MKT Prosp.');
     }
@@ -128,6 +134,7 @@
     return hashPassword(v.password).then(function (hash) {
       var account = {
         id: uid('conta'),
+        role: 'organizador',
         clientId: v.client.id,
         name: v.name,
         email: v.email,
@@ -149,6 +156,9 @@
       return Promise.reject(fail('Informe e-mail e senha.'));
     }
     var account = findAccountByEmail(state, email);
+    if (account && account.role === 'treinador') {
+      return Promise.reject(fail('Esta é uma conta de treinador. Volte e entre pelo perfil “Treinador”.'));
+    }
     if (!account || account.provider !== 'local' || !account.passwordHash) {
       return Promise.reject(fail('Conta não encontrada neste aparelho. Se ainda não criou, use “Criar conta” com seu código de ativação.'));
     }
@@ -164,6 +174,83 @@
     });
   }
 
+  /* ================= Treinador (conta da equipe) ================= */
+  function findTeamByCode(state, code) {
+    var c = normCode(code);
+    if (!c) return null;
+    return (state.teams || []).filter(function (t) {
+      return normCode(t.accessCode || t.code) === c;
+    })[0] || null;
+  }
+  function teamForAccount(state, account) {
+    if (!account) return null;
+    return (state.teams || []).filter(function (t) { return t.id === account.teamId; })[0] || null;
+  }
+  function assertTeamClientActive(state, team) {
+    var client = (state.clients || []).filter(function (c) { return c.id === team.clientId; })[0];
+    if (client && client.active === false) {
+      throw fail('🔒 Acesso travado: a organização ' + client.name +
+        ' está inativa. Fale com o organizador ou com a MKT Prosp.');
+    }
+    return client || null;
+  }
+  function registerTrainerLocal(state, input) {
+    var name = String((input && input.name) || '').trim();
+    var email = normEmail(input && input.email);
+    var password = String((input && input.password) || '');
+    var team;
+    try {
+      if (!name) throw fail('Informe seu nome.');
+      if (!validEmail(email)) throw fail('Informe um e-mail válido.');
+      if (password.length < 6) throw fail('A senha precisa ter pelo menos 6 caracteres.');
+      team = findTeamByCode(state, input && input.teamCode);
+      if (!team) throw fail('Código do elenco não encontrado. Confira o código com o organizador.');
+      assertTeamClientActive(state, team);
+      if (findAccountByEmail(state, email)) {
+        throw fail('Este e-mail já tem conta. Use “Entrar” com sua senha.');
+      }
+    } catch (e) { return Promise.reject(e); }
+    return hashPassword(password).then(function (hash) {
+      var account = {
+        id: uid('conta'),
+        role: 'treinador',
+        clientId: '',
+        teamId: team.id,
+        competitionId: team.competitionId || '',
+        name: name,
+        email: email,
+        provider: 'local',
+        passwordHash: hash,
+        authUid: '',
+        createdAt: new Date().toISOString()
+      };
+      accountsOf(state).push(account);
+      return { account: account, team: team };
+    });
+  }
+  function loginTrainerLocal(state, input) {
+    var email = normEmail(input && input.email);
+    var password = String((input && input.password) || '');
+    if (!validEmail(email) || !password) {
+      return Promise.reject(fail('Informe e-mail e senha.'));
+    }
+    var account = findAccountByEmail(state, email);
+    if (account && account.role !== 'treinador') {
+      return Promise.reject(fail('Esta é uma conta de organizador. Volte e entre pelo perfil “Organizador”.'));
+    }
+    if (!account || account.provider !== 'local' || !account.passwordHash) {
+      return Promise.reject(fail('Conta de treinador não encontrada neste aparelho. Crie a conta com o código do elenco ou entre só com o código.'));
+    }
+    return verifyPassword(password, account.passwordHash).then(function (ok) {
+      if (!ok) throw fail('Senha incorreta. Confira e tente de novo.');
+      var team = teamForAccount(state, account);
+      if (!team) throw fail('Sua conta não está vinculada a uma equipe. Fale com o organizador.');
+      assertTeamClientActive(state, team);
+      return { account: account, team: team };
+    });
+  }
+
+
   return {
     normEmail: normEmail,
     normCode: normCode,
@@ -175,6 +262,10 @@
     clientForAccount: clientForAccount,
     validateRegistration: validateRegistration,
     registerLocal: registerLocal,
-    loginLocal: loginLocal
+    loginLocal: loginLocal,
+    findTeamByCode: findTeamByCode,
+    teamForAccount: teamForAccount,
+    registerTrainerLocal: registerTrainerLocal,
+    loginTrainerLocal: loginTrainerLocal
   };
 });

@@ -44,15 +44,22 @@ E abrir:
 - `http://localhost:8000/plataforma/` — plataforma (demo)
 - `http://localhost:8000/gestao/` — painel de gestão (demo)
 
-A plataforma abre numa **tela inicial de identificação**:
+A plataforma abre com uma **abertura cinematográfica**: cartão quadrado
+central de boas-vindas sobre os escudos dos times (zoom/fade 3D, pula com
+toque e respeita `prefers-reduced-motion`), depois a pergunta
+**“Quem é você?”** — clicar no perfil abre as credenciais dele:
 
-- **Entrar** — organizador com e-mail e senha;
-- **Criar conta** — nome, e-mail, senha e **código de ativação** (o
+- **Organizador?** — Entrar com e-mail e senha; no primeiro acesso, Criar
+  conta com nome, e-mail, senha e **código de ativação** (o
   `ORG-XXXX-XXXX-XXXX` gerado na Gestão e entregue após a venda), que
   vincula a conta ao cliente;
-- **Sou uma equipe** — código do elenco (`XXXX-XXXX-XXXX` ou link
-  `?elenco=CODIGO`), sem conta;
-- **Sou visitante** — tabela, jogos e artilharia públicos, sem login.
+- **Treinador?** — conta própria de treinador (criada com o código do
+  elenco da equipe; vários treinadores por equipe) **ou** entrar só com o
+  código do elenco (`XXXX-XXXX-XXXX` ou link `?elenco=CODIGO`), sem conta;
+- **Administrador do app** — senha da Gestão MasterLeague (demo
+  `admin123`; produção = Firebase Auth com claim admin);
+- **Visitante** (link discreto) — tabela, jogos e artilharia públicos,
+  sem login.
 
 Com `shared/firebase-config.js` presente, Entrar/Criar conta usam o
 **Firebase Auth** (e-mail/senha). Se ele estiver indisponível (rede,

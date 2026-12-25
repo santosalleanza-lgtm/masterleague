@@ -140,7 +140,7 @@ service cloud.firestore {
       allow delete: if isAdmin() || ownerIsActive(resource.data.clientId);
     }
 
-    // ---- accounts: login do organizador (e-mail vinculado ao cliente) ----
+    // ---- accounts: login do organizador (clientId) e do treinador (role/teamId) ----
     // A conta nasce no Firebase Auth; aqui fica o vínculo e-mail <-> cliente.
     // Senha nunca entra no Firestore. O vínculo pelo código de ativação é
     // conferido no app na demonstração; em produção, quem deve validar o

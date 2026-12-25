@@ -127,7 +127,43 @@ const seed = () => JSON.parse(JSON.stringify(sandbox.window.PCSeed()));
   const publicComps = state.competitions.filter((c) => c.public !== false);
   assert.ok(publicComps.some((c) => c.name === 'Liga Prime'));
 
-  console.log('auth.test.js: todos os fluxos OK (criar conta, entrar, equipe, visitante, trava/libera)');
+  // --- Treinador: conta vinculada pelo código do elenco ---
+  const trainer = await PCAuth.registerTrainerLocal(state, {
+    name: 'Treinador Caracas', email: 'treinador@exemplo.com',
+    password: 'senha-treinador-1', teamCode: team.accessCode.toLowerCase()
+  });
+  assert.strictEqual(trainer.account.role, 'treinador');
+  assert.strictEqual(trainer.team.id, team.id);
+  assert.ok(trainer.account.passwordHash.startsWith('sha256$'));
+  assert.ok(!JSON.stringify(state.accounts).includes('senha-treinador-1'));
+  const trainerLogged = await PCAuth.loginTrainerLocal(state, {
+    email: 'treinador@exemplo.com', password: 'senha-treinador-1'
+  });
+  assert.strictEqual(trainerLogged.team.id, team.id);
+  // Conta de treinador não entra como organizador e vice-versa.
+  await assert.rejects(
+    PCAuth.loginLocal(state, { email: 'treinador@exemplo.com', password: 'senha-treinador-1' }),
+    /conta de treinador/
+  );
+  await assert.rejects(
+    PCAuth.loginTrainerLocal(state, { email: 'robert@exemplo.com', password: 'senha-teste-123' }),
+    /conta de organizador/
+  );
+  await assert.rejects(
+    PCAuth.registerTrainerLocal(state, {
+      name: 'X', email: 'x2@exemplo.com', password: 'senha-ok-1', teamCode: 'XXXX-XXXX-XXXX'
+    }),
+    /Código do elenco não encontrado/
+  );
+  // Cliente travado também trava o treinador.
+  state.clients[0].active = false;
+  await assert.rejects(
+    PCAuth.loginTrainerLocal(state, { email: 'treinador@exemplo.com', password: 'senha-treinador-1' }),
+    /Acesso travado/
+  );
+  state.clients[0].active = true;
+
+  console.log('auth.test.js: todos os fluxos OK (organizador, treinador, equipe, visitante, trava/libera)');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
