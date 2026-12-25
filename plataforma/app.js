@@ -120,7 +120,7 @@
   var state = EMPTY();
   var ui = {
     view: 'inicio',             // inicio | publico (visitante) | organizador | equipe
-    introStage: sessionStorage.getItem('ml-intro-seen') ? 'profile' : 'welcome', // welcome | profile | credentials
+    introStage: 'welcome', // welcome | profile | credentials — abertura toda vez sem login (sem trava de sessão)
     profile: '',                // organizador | treinador | administrador
     accountEmail: sessionStorage.getItem('pc-account-email') || '',
     authProvider: sessionStorage.getItem('pc-auth-provider') || '',
@@ -452,11 +452,10 @@
   function scheduleIntro() {
     clearTimeout(introTimer); introTimer = null;
     if (ui.view !== 'inicio' || ui.introStage !== 'welcome') return;
-    if (reducedMotion()) { ui.introStage = 'profile'; return; }
+    if (reducedMotion()) return; // sem animação: cartão estático, avança no toque
     introTimer = setTimeout(function () {
       if (ui.view === 'inicio' && ui.introStage === 'welcome') {
         ui.introStage = 'profile';
-        sessionStorage.setItem('ml-intro-seen', '1');
         render();
       }
     }, 3400);
@@ -464,7 +463,6 @@
   function skipIntro() {
     clearTimeout(introTimer); introTimer = null;
     ui.introStage = 'profile';
-    sessionStorage.setItem('ml-intro-seen', '1');
     render();
   }
   function allCrestsWallHTML() {
@@ -599,7 +597,6 @@
     return html + visitorLinkHTML() + '</section>';
   }
   function renderHome() {
-    if (ui.introStage === 'welcome' && reducedMotion()) ui.introStage = 'profile';
     if (ui.introStage === 'welcome') return renderWelcome();
     if (ui.introStage === 'credentials') return renderCredentials();
     return renderProfileChoice();
@@ -1484,8 +1481,7 @@
       case 'go-team': ui.view = 'equipe'; render(); break;
       case 'intro-skip': skipIntro(); break;
       case 'intro-replay':
-        ui.introStage = 'welcome'; ui.profile = '';
-        sessionStorage.removeItem('ml-intro-seen'); render(); break;
+        ui.introStage = 'welcome'; ui.profile = ''; render(); break;
       case 'choose-profile':
         ui.profile = el.getAttribute('data-profile') || 'organizador';
         ui.introStage = 'credentials'; render(); break;
@@ -1499,7 +1495,7 @@
         sessionStorage.removeItem('pc-org-client');
         sessionStorage.removeItem('pc-account-email');
         sessionStorage.removeItem('pc-auth-provider');
-        ui.view = 'inicio'; ui.introStage = 'profile'; ui.profile = '';
+        ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = '';
         render(); toast('Você saiu da área do organizador.');
         break;
       }
@@ -1508,7 +1504,7 @@
         sessionStorage.removeItem('pc-team-code');
         sessionStorage.removeItem('pc-trainer-email');
         history.replaceState(null, '', location.pathname);
-        if (ui.view === 'equipe') { ui.view = 'inicio'; ui.introStage = 'profile'; ui.profile = ''; }
+        if (ui.view === 'equipe') { ui.view = 'inicio'; ui.introStage = 'welcome'; ui.profile = ''; }
         render();
         break;
       case 'comp-use': ui.orgCompId = id; ui.orgTab = 'equipes'; ui.orgCategory = ''; render(); break;
@@ -1983,6 +1979,7 @@
         toast('Modo demonstração: não consegui carregar os dados salvos.');
       })
       .then(function () {
+        if (!elenco && (orgClient() || currentTeam() || sessionStorage.getItem('pc_gestao_ok') === '1')) ui.introStage = 'profile';
         if (elenco && !currentTeam()) {
           toast('Código do elenco do link não foi encontrado. Confira com o organizador.');
         }
